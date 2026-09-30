@@ -68,21 +68,26 @@ RUN set -e; \
     done; \
     rm -rf /tmp/plugins
 
-# GeoServer's community GeoParquet module, used by the stores of the geoparquet-community
-# workspace. It reads through DuckDB, and DuckDB downloads its extensions on the first request to
-# one of these stores. The store migration page moves the stores to the parquetry plugin.
-# GeoServer releases no community modules; this is the nightly of the GeoServer series. Build with
-# --build-arg COMMUNITY_GEOPARQUET_MODULES= to leave the module out. A nightly zip may bundle
-# newer copies of libraries already shipped with the webapp. Only the jars missing from the
-# webapp are copied, keeping each library at one version.
+# GeoServer's community COG modules, used by the layers of the cog workspace. One module per
+# backend: cog-http, cog-s3, cog-azure and cog-google (gs:// URLs). GeoServer releases no community
+# modules; these are the nightlies of the GeoServer series. Build with
+# --build-arg COMMUNITY_COG_MODULES= to leave them out. A nightly zip may bundle newer copies of
+# libraries the webapp already ships (the imageio-ext COG jars, for one), and the modules share
+# jars among themselves. Only the jars missing from the webapp are copied, keeping each library at
+# one version.
 #
 # The zip names include the snapshot version of the series branch, and that version changes at
 # each release: 3.0.3-SNAPSHOT after 3.0.2. The build reads the current names from the listing of
 # the nightly directory.
 ARG COMMUNITY_NIGHTLY_URL=https://build.geoserver.org/geoserver/3.0.x/community-latest
+ARG COMMUNITY_COG_MODULES="cog-http cog-s3 cog-azure cog-google"
+# GeoServer's community GeoParquet module, used by the stores of the geoparquet-community
+# workspace. It reads through DuckDB, and DuckDB downloads its extensions on the first request to
+# one of these stores. The store migration page moves the stores to the parquetry plugin. Build
+# with --build-arg COMMUNITY_GEOPARQUET_MODULES= to leave the module out.
 ARG COMMUNITY_GEOPARQUET_MODULES="geoparquet"
 RUN set -e; \
-    modules="$COMMUNITY_GEOPARQUET_MODULES"; \
+    modules="$COMMUNITY_COG_MODULES $COMMUNITY_GEOPARQUET_MODULES"; \
     if [ -n "$(echo $modules)" ]; then \
       listing=$(curl -fsSL --retry 4 --retry-delay 5 --retry-all-errors "$COMMUNITY_NIGHTLY_URL/"); \
     fi; \

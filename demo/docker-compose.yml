@@ -10,6 +10,8 @@
 #   iceberg-s3       - the same Iceberg warehouse over S3, via s3proxy (bucket "warehouse")
 #   stac-json        - a static STAC catalog (JSON) on nginx; its GeoParquet assets on s3proxy
 #   stac-geoparquet  - a STAC items table (GeoParquet) and its assets, both on s3proxy
+#   cog              - a sample Cloud Optimized GeoTIFF from nginx and s3proxy (bucket "cog"),
+#                      through GeoServer's community COG modules
 #   geoparquet-community - the GeoParquet files from local disk and s3proxy, through GeoServer's
 #                      community GeoParquet module, to try the store migration page
 #
@@ -45,6 +47,8 @@ services:
       - ./data/ne:/data/naturalearth:ro
       # The Iceberg warehouse IS the bucket "warehouse" (read by the iceberg-s3 workspace).
       - ./data/iceberg-warehouse:/data/warehouse:ro
+      # The sample COG directory IS the bucket "cog" (read by the cog workspace's S3 layer).
+      - ./data/cog:/data/cog:ro
 
   web:
     # Serves the stac-json catalog documents over HTTP: catalog.json, per-collection
@@ -71,6 +75,11 @@ services:
       # harmless against real AWS. The parquetry-s3 datastores point at the s3proxy endpoint.
       AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
       AWS_RESPONSE_CHECKSUM_VALIDATION: WHEN_REQUIRED
+      # The community COG S3 module takes its endpoint from the environment, not from the store.
+      # Without a user it reads the credentials from the same AWS default chain.
+      IIO_S3_AWS_ENDPOINT: http://s3proxy:80
+      IIO_S3_AWS_REGION: us-east-1
+      IIO_S3_AWS_FORCE_PATH_STYLE: "true"
     volumes:
       # The AWS default credential chain reads ~/.aws/credentials (HOME is /root in this image).
       - ./secrets/aws:/root/.aws:ro

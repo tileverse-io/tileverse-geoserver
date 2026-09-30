@@ -1,0 +1,13 @@
+<coverageStore>
+  <id>CoverageStoreInfoImpl--656b7118:1a0f440a564:-7fe7</id>
+  <name>sample-community</name>
+  <type>GeoTIFF</type>
+  <enabled>true</enabled>
+  <workspace>
+    <id>WorkspaceInfoImpl-3bdab3ab:1a0389886a9:-7fe8</id>
+  </workspace>
+  <__default>false</__default>
+  <dateCreated>2026-09-30 21:38:28.889 UTC</dateCreated>
+  <disableOnConnFailure>false</disableOnConnFailure>
+  <url>cog://http://web/cog/sample.tif</url>
+</coverageStore>
