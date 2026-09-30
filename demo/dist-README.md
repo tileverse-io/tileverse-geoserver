@@ -3,7 +3,8 @@
 GeoServer 3.0 serving [Natural Earth](https://www.naturalearthdata.com/) as live WMS/WFS layers,
 read through the parquetry plugin from three sources - [GeoParquet](https://geoparquet.org/) files,
 an [Apache Iceberg](https://iceberg.apache.org/) warehouse, and a [STAC](https://stacspec.org/)
-catalog - each served both from local disk and over S3/HTTP.
+catalog - each served both from local disk and over S3/HTTP, plus a sample Cloud Optimized GeoTIFF
+read through GeoServer's community COG modules.
 
 ## Run it
 
@@ -26,8 +27,8 @@ removes it, and the next `up` starts again from the configuration baked into the
 ## What you get
 
 Six workspaces, each reading Natural Earth through the parquetry plugin from a different source,
-and a seventh with stores of GeoServer's community GeoParquet module, to try the store migration
-page:
+a seventh reading a sample raster through GeoServer's community COG modules, and an eighth with
+stores of GeoServer's community GeoParquet module, to try the store migration page:
 
 | workspace | reads from | shows off |
 |---|---|---|
@@ -37,6 +38,7 @@ page:
 | `iceberg-s3` | the same warehouse over S3 (bundled s3proxy) | an Iceberg warehouse on cloud object storage |
 | `stac-json` | a static STAC catalog (JSON) over HTTP, assets on S3 | a public catalog with data on a credentialed object store |
 | `stac-geoparquet` | a STAC items table (GeoParquet) on S3, assets on S3 | an item-table catalog colocated with its data |
+| `cog` | a sample Cloud Optimized GeoTIFF, over HTTP and over S3 (bundled s3proxy) | GeoServer's community COG modules |
 | `geoparquet-community` | the same GeoParquet files, local and over S3, through GeoServer's community GeoParquet module | migrating community stores to the parquetry plugin |
 
 ### GeoParquet layers (`parquetry`, `parquetry-s3`)
@@ -90,6 +92,18 @@ reachable with one set: a public HTTP catalog plus private object-store data (`s
 item-table catalog colocated with the data on the object store (`stac-geoparquet`). A catalog on
 one authenticated backend plus data on a different authenticated backend (two distinct credential
 sets) is not supported.
+
+### COG layer (`cog`)
+
+The Natural Earth raster "Cross Blended Hypso with Shaded Relief and Water" as an 8100x4050
+Cloud Optimized GeoTIFF of 2.7 MB, published twice:
+
+| layer | reads through | from |
+|---|---|---|
+| `cog:sample-community` | GeoServer's community COG module | the bundled nginx |
+| `cog:sample-community-s3` | GeoServer's community COG module | the bundled s3proxy, bucket `cog` |
+
+The community modules for Azure and GCS are installed too, with no layer in the demo.
 
 ### Community GeoParquet layers (`geoparquet-community`)
 

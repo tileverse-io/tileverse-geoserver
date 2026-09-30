@@ -9,7 +9,8 @@ install, no manual configuration.
 
 A self-contained Docker image: GeoServer 3.0 plus the parquetry GeoParquet plugin, on Java 25,
 plus a bundled `s3proxy` S3 emulator. Two workspaces (mirroring GeoServer's stock `ne` workspace,
-but reading GeoParquet) are baked in. Working layers are served the moment the stack boots:
+but reading GeoParquet) and a `cog` workspace are baked in. Working layers are served the moment
+the stack boots:
 
 | layer | geometry | features | default style |
 |---|---|---|---|
@@ -29,7 +30,14 @@ Each appears in two workspaces, plus a `world` layer group ("World Map") in each
   `naturalearth` (a bind mount, no upload). This mirrors a real deployment reading from S3 with an
   instance role or environment credentials.
 
-A third workspace holds stores of GeoServer's community GeoParquet module, to try the store
+A third workspace demonstrates the raster side:
+
+- **`cog`** - one Cloud Optimized GeoTIFF of the world, published twice through GeoServer's
+  community COG modules: `sample-community` reads it from the bundled nginx, and
+  `sample-community-s3` from s3proxy (bucket `cog`). The S3 layer takes its endpoint from the
+  `IIO_S3_AWS_*` variables in `docker-compose.yml`.
+
+A fourth workspace holds stores of GeoServer's community GeoParquet module, to try the store
 migration page of the parquetry plugin (Tools, entry "Store migration"):
 
 - **`geoparquet-community`** - the same Natural Earth files, read by the community module through
@@ -111,11 +119,11 @@ more per plugin:
 make demo-smoke
 ```
 
-`core.sh` covers REST, WFS counts and WMS rendering in both workspaces.
-`geoparquet-community.sh` counts the features of the four layers of the community GeoParquet
-module. `geoparquet.sh` and `arrow-ipc.sh` download the countries layer in each output format and
-read it back with DuckDB, which they expect on `PATH`. Run one on its own, or point any of them at
-another instance:
+`core.sh` covers REST, WFS counts and WMS rendering in both `parquetry` workspaces, and `cog.sh`
+renders the sample COG through the community COG modules. `geoparquet-community.sh` counts the
+features of the four layers of the community GeoParquet module. `geoparquet.sh` and
+`arrow-ipc.sh` download the countries layer in each output format and read it back with DuckDB,
+which they expect on `PATH`. Run one on its own, or point any of them at another instance:
 
 ```bash
 demo/smoke/arrow-ipc.sh
@@ -130,6 +138,21 @@ with `data/generate.sh` (see that script for the source path and conversion opti
 own data, drop GeoParquet files in `data/ne/` and adjust the `ne` datastore under
 `geoserver-data/workspaces/parquetry/`.
 
+The sample Cloud Optimized GeoTIFF at `data/cog/sample.tif` is the Natural Earth raster
+[Cross Blended Hypso with Shaded Relief and Water](https://www.naturalearthdata.com/downloads/10m-raster-data/10m-cross-blend-hypso/)
+(public domain) at half its resolution: 8100x4050 pixels in 2.7 MB. It was converted with GDAL
+from `HYP_LR_SR_W.tif`, in the 230 MB zip of the large size:
+
+```bash
+gdalwarp -nomd -te -180 -90 180 90 -ts 8100 4050 -r average \
+  -of COG -co COMPRESS=JPEG -co QUALITY=75 -co BLOCKSIZE=512 -co OVERVIEW_RESAMPLING=AVERAGE \
+  HYP_LR_SR_W.tif sample.tif
+```
+
+`-nomd` leaves out the Photoshop tags of the source, and `-te` snaps the extent to the whole
+world, because the world file of the source rounds its pixel size. To use your own COG, drop it in
+`data/cog/` and adjust the coverage stores under `geoserver-data/workspaces/cog/`.
+
 ## How it is built
 
 - `make plugins` runs `./mvnw -Passembly package` on the plugin modules, producing the standard
@@ -138,9 +161,12 @@ own data, drop GeoParquet files in `data/ne/` and adjust the `ne` datastore unde
 - The `Dockerfile` downloads the official GeoServer 3.0 platform-independent binary, drops the old
   bundled Marlin renderer (incompatible with JDK 24+), unzips the plugins into `WEB-INF/lib`, and
   bakes in the preconfigured workspaces and their sample data.
-- It also installs GeoServer's community GeoParquet module (`geoparquet`) from the GeoServer
-  series nightly build, as community modules have no releases. The layers of the
-  `geoparquet-community` workspace need it. Build with
+- It also installs GeoServer's community COG modules (`cog-http`, `cog-s3`, `cog-azure` and
+  `cog-google`) from the GeoServer series nightly build, as community modules have no releases.
+  Build with `--build-arg COMMUNITY_COG_MODULES=` to leave them out, or list only some of them; the
+  `sample-community` layer needs `cog-http`, and `sample-community-s3` needs `cog-s3`.
+- GeoServer's community GeoParquet module (`geoparquet`) comes from the same nightly build. The
+  layers of the `geoparquet-community` workspace need it. Build with
   `--build-arg COMMUNITY_GEOPARQUET_MODULES=` to leave it out.
 - GeoServer runs on Java 25 with the runtime options proven by GeoServer Cloud
   (`--enable-preview`, the required `--add-opens`, and the Apple-M4/Docker SVE workaround).
