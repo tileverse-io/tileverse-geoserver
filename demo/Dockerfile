@@ -68,7 +68,8 @@ RUN set -e; \
     done; \
     rm -rf /tmp/plugins
 
-# GeoServer's community COG modules, used by the layers of the cog workspace. One module per
+# GeoServer's community COG modules, next to the tileverse COG plugin: the demo publishes the same
+# sample through both, for side-by-side comparison, and proves they coexist. One module per
 # backend: cog-http, cog-s3, cog-azure and cog-google (gs:// URLs). GeoServer releases no community
 # modules; these are the nightlies of the GeoServer series. Build with
 # --build-arg COMMUNITY_COG_MODULES= to leave them out. A nightly zip may bundle newer copies of
