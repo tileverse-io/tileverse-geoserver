@@ -2,15 +2,16 @@
 
 A one-command demo that serves [Natural Earth](https://www.naturalearthdata.com/) as live WMS
 and WFS layers in [GeoServer](https://geoserver.org/), reading from
-[GeoParquet](https://geoparquet.org/) files through the parquetry GeoParquet plugin. No GeoServer
-install, no manual configuration.
+[GeoParquet](https://geoparquet.org/) files through the parquetry GeoParquet plugin, plus a
+sample Cloud Optimized GeoTIFF through the COG plugin. No GeoServer install, no manual
+configuration.
 
 ## What it is
 
-A self-contained Docker image: GeoServer 3.0 plus the parquetry GeoParquet plugin, on Java 25,
-plus a bundled `s3proxy` S3 emulator. Two workspaces (mirroring GeoServer's stock `ne` workspace,
-but reading GeoParquet) and a `cog` workspace are baked in. Working layers are served the moment
-the stack boots:
+A self-contained Docker image: GeoServer 3.0 plus the parquetry GeoParquet plugin and the COG
+plugin, on Java 25, plus a bundled `s3proxy` S3 emulator. Two workspaces (mirroring GeoServer's
+stock `ne` workspace, but reading GeoParquet) and a `cog` workspace are baked in. Working layers
+are served the moment the stack boots:
 
 | layer | geometry | features | default style |
 |---|---|---|---|
@@ -32,10 +33,14 @@ Each appears in two workspaces, plus a `world` layer group ("World Map") in each
 
 A third workspace demonstrates the raster side:
 
-- **`cog`** - one Cloud Optimized GeoTIFF of the world, published twice through GeoServer's
-  community COG modules: `sample-community` reads it from the bundled nginx, and
-  `sample-community-s3` from s3proxy (bucket `cog`). The S3 layer takes its endpoint from the
-  `IIO_S3_AWS_*` variables in `docker-compose.yml`.
+- **`cog`** - one Cloud Optimized GeoTIFF of the world, published five times:
+  - `sample` reads it from the local filesystem (baked into the image) through the COG plugin's
+    `file` storage provider;
+  - `sample-http` and `sample-s3` read it through the COG plugin's `http` and `s3` storage
+    providers, from the bundled nginx and from s3proxy (bucket `cog`);
+  - `sample-community` and `sample-community-s3` read the same two URLs through GeoServer's
+    community COG modules, installed next to the COG plugin for side-by-side comparison. The S3
+    one takes its endpoint from the `IIO_S3_AWS_*` variables in `docker-compose.yml`.
 
 A fourth workspace holds stores of GeoServer's community GeoParquet module, to try the store
 migration page of the parquetry plugin (Tools, entry "Store migration"):
@@ -67,7 +72,7 @@ make demo-up
 That builds the plugin zips, builds the image, and starts GeoServer. Then open:
 
 - Web admin: <http://localhost:8080/geoserver>  (user `admin`, password `geoserver`)
-- Layer preview: Web admin -> Layer Preview -> `parquetry:world`
+- Layer preview: Web admin -> Layer Preview -> `parquetry:world` or `cog:sample`
 
 Stop it with `make demo-down`. Follow startup logs with `make demo-logs`. If the image is
 already built, `docker compose up` from this directory is enough.
@@ -109,6 +114,14 @@ curl "http://localhost:8080/geoserver/parquetry/wfs?service=WFS&version=2.0.0&re
 &typeNames=parquetry:populated_places&count=5&outputFormat=application/json"
 ```
 
+WMS GetMap for the sample COG:
+
+```bash
+curl -o cog-sample.png \
+  "http://localhost:8080/geoserver/cog/wms?service=WMS&version=1.1.1&request=GetMap\
+&layers=cog:sample&bbox=-180,-90,180,90&width=600&height=300&srs=EPSG:4326&format=image/png"
+```
+
 ## Smoke checks
 
 `demo/smoke/` holds the checks CI runs against the demo, as scripts you can run yourself once
@@ -120,10 +133,11 @@ make demo-smoke
 ```
 
 `core.sh` covers REST, WFS counts and WMS rendering in both `parquetry` workspaces, and `cog.sh`
-renders the sample COG through the community COG modules. `geoparquet-community.sh` counts the
-features of the four layers of the community GeoParquet module. `geoparquet.sh` and
-`arrow-ipc.sh` download the countries layer in each output format and read it back with DuckDB,
-which they expect on `PATH`. Run one on its own, or point any of them at another instance:
+renders the five sample COG layers, proving the COG plugin and the community COG modules work in
+one GeoServer. `geoparquet-community.sh` counts the features of the four layers of the community
+GeoParquet module. `geoparquet.sh` and `arrow-ipc.sh` download the
+countries layer in each output format and read it back with DuckDB, which they expect on `PATH`.
+Run one on its own, or point any of them at another instance:
 
 ```bash
 demo/smoke/arrow-ipc.sh
@@ -151,7 +165,7 @@ gdalwarp -nomd -te -180 -90 180 90 -ts 8100 4050 -r average \
 
 `-nomd` leaves out the Photoshop tags of the source, and `-te` snaps the extent to the whole
 world, because the world file of the source rounds its pixel size. To use your own COG, drop it in
-`data/cog/` and adjust the coverage stores under `geoserver-data/workspaces/cog/`.
+`data/cog/` and adjust the `sample` coverage store under `geoserver-data/workspaces/cog/`.
 
 ## How it is built
 
@@ -169,7 +183,8 @@ world, because the world file of the source rounds its pixel size. To use your o
   layers of the `geoparquet-community` workspace need it. Build with
   `--build-arg COMMUNITY_GEOPARQUET_MODULES=` to leave it out.
 - GeoServer runs on Java 25 with the runtime options proven by GeoServer Cloud
-  (`--enable-preview`, the required `--add-opens`, and the Apple-M4/Docker SVE workaround).
+  (`--enable-preview`, the required `--add-opens`, and the Apple-M4/Docker SVE workaround). The COG
+  plugin itself is plain Java 17 bytecode and loads unchanged on that same preview-enabled JVM.
 - GeoServer regenerates the rest of its data directory (services, default styles, security) on
   first boot; only the demo workspaces are committed here.
 
@@ -177,6 +192,7 @@ world, because the world file of the source rounds its pixel size. To use your o
 
 - Credentials are the GeoServer defaults (`admin` / `geoserver`); change them for anything beyond
   a local demo.
-- This serves GeoParquet from local files. Reading from object storage (S3/Azure/GCS/HTTP) through
-  the same plugin is supported via the datastore's `storage.*` parameters; an opt-in cloud profile
-  (S3 via s3proxy, no upload step) is planned for this demo.
+- This serves GeoParquet from local files and the sample COG from a local file, over HTTP and
+  from s3proxy. Reading from object storage
+  (S3/Azure/GCS/HTTP) through either plugin is supported via each store's `storage.*` parameters;
+  an opt-in cloud profile (S3 via s3proxy, no upload step) is planned for this demo.

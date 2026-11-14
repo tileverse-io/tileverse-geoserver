@@ -1,0 +1,16 @@
+<coverageStore>
+  <id>CoverageStoreInfoImpl-3bdab3ab:1a0389886a9:-7fe6</id>
+  <name>sample</name>
+  <type>COG</type>
+  <enabled>true</enabled>
+  <workspace>
+    <id>WorkspaceInfoImpl-3bdab3ab:1a0389886a9:-7fe8</id>
+  </workspace>
+  <connectionParameters>
+    <entry key="storage.provider">file</entry>
+  </connectionParameters>
+  <__default>false</__default>
+  <dateCreated>2026-08-25 11:06:03.769 UTC</dateCreated>
+  <disableOnConnFailure>false</disableOnConnFailure>
+  <url>file:///data/cog/sample.tif</url>
+</coverageStore>

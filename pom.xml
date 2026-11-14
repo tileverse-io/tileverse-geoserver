@@ -36,6 +36,7 @@
   <modules>
     <module>storage-web</module>
     <module>parquetry</module>
+    <module>cog</module>
   </modules>
 
   <scm>

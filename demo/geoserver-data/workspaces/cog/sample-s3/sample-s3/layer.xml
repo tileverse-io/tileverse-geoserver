@@ -1,0 +1,16 @@
+<layer>
+  <name>sample-s3</name>
+  <id>LayerInfoImpl-1f7b3ae9:1a0f4514704:-7ffd</id>
+  <type>RASTER</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--1b718b8f:19f311dfce5:-7ffd</id>
+  </defaultStyle>
+  <resource class="coverage">
+    <id>CoverageInfoImpl-1f7b3ae9:1a0f4514704:-7ffe</id>
+  </resource>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-09-30 21:56:03.43 UTC</dateCreated>
+</layer>

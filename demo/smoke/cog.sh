@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 #
-# Smoke check for GeoServer's community COG modules, against a running demo (`make demo-up`): WMS
-# renders the sample Cloud Optimized GeoTIFF published in the cog workspace, over HTTP and S3.
-# Needs no DuckDB.
+# Smoke check for the COG plugin, against a running demo (`make demo-up`): WMS renders the sample
+# Cloud Optimized GeoTIFF published in the cog workspace. Needs no DuckDB.
+#
+# A rendered PNG proves the COG plugin zip ships everything its reader needs, which the module's
+# tests cannot show: those run against the Maven classpath, where a jar missing from the assembly
+# still resolves. The same sample is also published over HTTP and S3, each once through the
+# tileverse plugin and once through GeoServer's community COG modules, proving both work in one
+# GeoServer.
 
 set -euo pipefail
 
@@ -28,7 +33,10 @@ render_sample() {
     esac
 }
 
+render_sample sample
+render_sample sample-http
 render_sample sample-community
+render_sample sample-s3
 render_sample sample-community-s3
 
-echo "COG checks passed."
+echo "COG plugin checks passed."
