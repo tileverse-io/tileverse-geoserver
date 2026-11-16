@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<html xmlns:wicket="http://wicket.apache.org/">
+  <body>
+    <wicket:panel>
+      <div class="gs-panel-EnvironmentPanel">
+        <h3><wicket:message key="EnvironmentPanel.title">Environment read by the migrations</wicket:message></h3>
+        <wicket:container wicket:id="kinds">
+          <h4 wicket:id="kind"></h4>
+          <table wicket:id="table">
+            <thead>
+              <tr>
+                <th><wicket:message key="EnvironmentPanel.th.name">Setting</wicket:message></th>
+                <th><wicket:message key="EnvironmentPanel.th.value">Value</wicket:message></th>
+                <th><wicket:message key="EnvironmentPanel.th.origin">Origin</wicket:message></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr wicket:id="settings"><td wicket:id="name"></td><td wicket:id="value"></td><td wicket:id="origin"></td></tr>
+            </tbody>
+          </table>
+          <p wicket:id="none"></p>
+        </wicket:container>
+        <p><wicket:message key="EnvironmentPanel.cloudNote">In a GeoServer Cloud deployment each service has its own environment: the map services may see other values than this page.</wicket:message></p>
+        <p>
+          <label><input type="checkbox" wicket:id="copyCredentials"/> <wicket:message key="StoreMigrationPanel.copyCredentials">Copy credentials found in the environment into the stores</wicket:message></label>
+        </p>
+      </div>
+    </wicket:panel>
+  </body>
+</html>

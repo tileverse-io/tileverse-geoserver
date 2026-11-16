@@ -42,7 +42,8 @@ import io.tileverse.geoserver.web.storage.browser.StorageLocationField;
  * {@code <wicket:extend>} element; a subclass without markup renders this panel's.
  *
  * <p>A subclass returning a {@link StorageBrowsing} from {@link #browsing()} gets a "Browse..." button next to the URL
- * field.
+ * field. A subclass declaring defaults of its own for some storage parameters in {@link #storeDefaults()} sees them
+ * filled in over the defaults declared by tileverse.
  *
  * <p>Adapted from GeoServer's {@code PMTilesDataStoreEditPanel} (c) Open Source Geospatial Foundation, GPL-2.0.
  */
@@ -66,13 +67,29 @@ public abstract class StorageAwareCoverageStoreEditPanel extends StoreEditPanel 
         IModel<String> url = new PropertyModel<>(formModel, URL_PROPERTY);
         add(urlPanel(url));
         this.storageParams = new StorageParamsPanel(
-                "storageParams", connectionParameters, url, BackendSelection.SINGLE_PROVIDER, cachingParameters());
+                "storageParams",
+                connectionParameters,
+                url,
+                BackendSelection.SINGLE_PROVIDER,
+                cachingParameters(),
+                storeDefaults());
         add(storageParams);
     }
 
     /** Whether to show the caching parameters; a store enforcing its own caching policy returns false. */
     protected boolean cachingParameters() {
         return true;
+    }
+
+    /**
+     * The defaults declared by the store for some of its {@code storage.*} parameters, by key. Each wins over the
+     * default declared by tileverse: a store caching byte ranges by default returns the caching flag as true, and its
+     * page shows the box ticked for a new store.
+     *
+     * <p>The panel calls this method from its constructor, before the fields of the subclass are set.
+     */
+    protected Map<String, Serializable> storeDefaults() {
+        return Map.of();
     }
 
     /**

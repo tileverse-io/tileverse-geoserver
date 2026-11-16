@@ -14,17 +14,23 @@ package io.tileverse.geoserver.web.storage.browser;
 
 import java.util.Map;
 
-/** The format values of one file, or why they could not be read. */
+/** What the browser knows of the format values of one file: what the columns found in it, or why its read failed. */
 sealed interface FileDetails {
 
+    /** What the columns found in a file. The shared cache keeps it: it holds until the file changes. */
+    sealed interface Read extends FileDetails {}
+
     /** The values read, by column key. */
-    record Values(Map<String, ColumnValue> byColumn) implements FileDetails {
+    record Values(Map<String, ColumnValue> byColumn) implements Read {
 
         public Values {
             byColumn = Map.copyOf(byColumn);
         }
     }
 
-    /** A failed read, such as a 403 or a truncated file: its cells show "unavailable", with the reason as tooltip. */
+    /** A file rejected by the store, such as a TIFF that is no COG: the reason shows across its format cells. */
+    record Rejected(String reason) implements Read {}
+
+    /** A failed read, such as a 403 or a truncated file: "unavailable" and the reason show across its format cells. */
     record Unavailable(String reason) implements FileDetails {}
 }
