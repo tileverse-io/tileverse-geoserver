@@ -15,6 +15,7 @@ package io.tileverse.geoserver.web.storage.browser;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -22,6 +23,8 @@ import org.apache.wicket.Component;
 import org.apache.wicket.Session;
 import org.apache.wicket.extensions.markup.html.repeater.util.SortParam;
 import org.apache.wicket.markup.html.basic.Label;
+import org.apache.wicket.markup.html.list.ListItem;
+import org.apache.wicket.markup.repeater.Item;
 import org.apache.wicket.model.IModel;
 import org.apache.wicket.model.ResourceModel;
 import org.geoserver.catalog.MetadataMap;
@@ -135,6 +138,16 @@ final class BrowserTable extends GeoServerTablePanel<BrowserEntry> {
         return nameCell(id, row);
     }
 
+    /** The table tells each format cell its place in the row: a file without values shows one message across them. */
+    @Override
+    protected void onPopulateItem(Property<BrowserEntry> property, ListItem<Property<BrowserEntry>> cell) {
+        if (property instanceof BrowserEntryProvider.FormatProperty format) {
+            List<FileColumn> columns = browsing.columns().columns();
+            boolean first = columns.indexOf(format.column()) == 0;
+            cell.add(new FormatCellSpan(ref, rowOf(cell), first, columns.size()));
+        }
+    }
+
     /**
      * GeoServer's table remembers its search text and sort in the user session, by provider class: a new dialog would
      * open filtered by the search of an older one.
@@ -176,6 +189,12 @@ final class BrowserTable extends GeoServerTablePanel<BrowserEntry> {
     private boolean alreadyRead(BrowserEntry row) {
         Optional<FileDetails> details = ref.browser().flatMap(browser -> browser.details(row));
         return details.isPresent();
+    }
+
+    /** The row of a cell is the model object of its table row, the nearest item above the cell. */
+    private static BrowserEntry rowOf(ListItem<?> cell) {
+        Item<?> tableRow = cell.findParent(Item.class);
+        return (BrowserEntry) tableRow.getModelObject();
     }
 
     /** Bytes, then KB, MB, GB and TB of 1,024 with one decimal, written in the language of the user. */

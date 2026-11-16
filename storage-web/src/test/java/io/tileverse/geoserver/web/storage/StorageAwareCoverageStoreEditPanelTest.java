@@ -135,6 +135,22 @@ class StorageAwareCoverageStoreEditPanelTest {
         assertThat(tester.getLastResponseAsString()).doesNotContain("storage.caching.enabled");
     }
 
+    // tileverse declares the byte-range cache off; a store declaring it on sees the box ticked
+    @Test
+    void aStoreDefaultTicksTheBoxOfAFlag() {
+        Map<String, Serializable> connectionParameters = new HashMap<>();
+        connectionParameters.put(StorageConfig.PROVIDER_ID_KEY, "s3");
+        Form<CoverageStoreInfo> form = new Form<>(FORM_PATH, new Model<>(newStore(connectionParameters)));
+        DefaultingTestPanel panel = new DefaultingTestPanel("panel", form);
+        form.add(panel);
+        tester.startComponentInPage(form);
+
+        StorageParamsPanel storage = (StorageParamsPanel) panel.get("storageParams");
+        ParamPanel<?> caching = (ParamPanel<?>) storage.fieldFor(DefaultingTestPanel.CACHING_KEY);
+
+        assertThat(caching.getFormComponent().getModelObject()).isEqualTo(Boolean.TRUE);
+    }
+
     @Test
     void submittingTheFormWritesTheUrlAndTheEditedParameter() {
         // the region field submits only while visible, which requires s3 selected up front
@@ -374,6 +390,26 @@ class StorageAwareCoverageStoreEditPanelTest {
         @Override
         protected boolean cachingParameters() {
             return false;
+        }
+
+        @Override
+        protected String urlPlaceholderKey() {
+            return "TestPanel.urlPlaceholder";
+        }
+    }
+
+    /** A store declaring the byte-range cache on, over the default declared by tileverse. */
+    private static final class DefaultingTestPanel extends StorageAwareCoverageStoreEditPanel {
+
+        static final String CACHING_KEY = "storage.caching.enabled";
+
+        DefaultingTestPanel(String id, Form storeEditForm) {
+            super(id, storeEditForm);
+        }
+
+        @Override
+        protected Map<String, Serializable> storeDefaults() {
+            return Map.of(CACHING_KEY, Boolean.TRUE);
         }
 
         @Override

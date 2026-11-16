@@ -28,7 +28,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 /**
  * A migration of the data stores of type "Old" to the type "New", for the tests. Its verification returns the answers
  * queued by a test, in order, then READY results without notes. Its translation throws the exception set by a test, if
- * any. It records the authentication seen by the last verification.
+ * any. It records the authentication seen by the last verification. Its answers about reverts and stores it cannot
+ * migrate are set by a test, and it records the last restore call. It reads no environment unless a test gives it one,
+ * and it records the options of the last translation.
  */
 public final class FakeMigration implements StoreMigration {
 
@@ -38,6 +40,12 @@ public final class FakeMigration implements StoreMigration {
 
     /** The parameter of a migrated store holding its location. */
     public static final String PATH = "path";
+
+    /** The id of this migration. */
+    private final String id;
+
+    /** The label key of the kind of this migration. */
+    private final String kindLabelKey;
 
     /** The answers of the next verifications, in order. Verifications may run on another thread. */
     private final Queue<Answer> answers = new ConcurrentLinkedQueue<>();
@@ -50,6 +58,46 @@ public final class FakeMigration implements StoreMigration {
 
     /** Whether the recognized stores include the migrated ones, against the contract. */
     private volatile boolean recognizesMigratedStores;
+
+    /** The answer of revertBlocker, null for none. */
+    private volatile MigrationNote revertBlocker;
+
+    /** The answer of revertNotice, null for none. */
+    private volatile MigrationNote revertNotice;
+
+    /** The answer of notMigratable, null for none. */
+    private volatile MigrationNote notMigratable;
+
+    /** The store given to the last restore call, null before any. */
+    private volatile StoreInfo restoredStore;
+
+    /** The backup given to the last restore call, null before any. */
+    private volatile StoreBackup restoredBackup;
+
+    /** Thrown by the restore calls when not null. */
+    private volatile RuntimeException restoreFailure;
+
+    /** Whether this migration reads settings from the environment. */
+    private volatile boolean readsEnvironment;
+
+    /** The settings of the environment set on the server and read by this migration. */
+    private volatile List<EnvironmentSetting> environment = List.of();
+
+    /** Added to the plan of a translation asked not to copy the credentials of the environment, when not null. */
+    private volatile MigrationNote withoutCredentials;
+
+    /** The options of the last translation, null before any. */
+    private volatile MigrationOptions seenOptions;
+
+    /** The migration of id {@link #ID} and kind {@link #KIND}. */
+    public FakeMigration() {
+        this(ID, KIND);
+    }
+
+    public FakeMigration(String id, String kindLabelKey) {
+        this.id = id;
+        this.kindLabelKey = kindLabelKey;
+    }
 
     /** The next verification returns a result with these notes. */
     public void nextNotes(MigrationNote... notes) {
@@ -76,6 +124,52 @@ public final class FakeMigration implements StoreMigration {
         recognizesMigratedStores = true;
     }
 
+    /** From now on, a revert of a migrated store is refused with this note. */
+    public void answerRevertBlocker(MigrationNote blocker) {
+        revertBlocker = blocker;
+    }
+
+    /** From now on, the revert confirmation of a migrated store shows this note. */
+    public void answerRevertNotice(MigrationNote notice) {
+        revertNotice = notice;
+    }
+
+    /** From now on, the recognized stores cannot be migrated, for the reason given by this note. */
+    public void answerNotMigratable(MigrationNote reason) {
+        notMigratable = reason;
+    }
+
+    /** From now on, the restore calls throw this exception. */
+    public void failRestores(RuntimeException failure) {
+        restoreFailure = failure;
+    }
+
+    /** From now on, this migration reads the environment and finds these settings set. */
+    public void answerEnvironment(EnvironmentSetting... settings) {
+        readsEnvironment = true;
+        environment = List.of(settings);
+    }
+
+    /** From now on, a translation asked not to copy the credentials of the environment adds this note to its plan. */
+    public void differenceWithoutCredentials(MigrationNote note) {
+        withoutCredentials = note;
+    }
+
+    /** The options of the last translation, null before any. */
+    public MigrationOptions seenOptions() {
+        return seenOptions;
+    }
+
+    /** The store given to the last restore call, null before any. */
+    public StoreInfo restoredStore() {
+        return restoredStore;
+    }
+
+    /** The backup given to the last restore call, null before any. */
+    public StoreBackup restoredBackup() {
+        return restoredBackup;
+    }
+
     /** The authentication seen by the last verification, null before any. */
     public Authentication seenAuthentication() {
         return seenAuthentication;
@@ -83,12 +177,12 @@ public final class FakeMigration implements StoreMigration {
 
     @Override
     public String id() {
-        return ID;
+        return id;
     }
 
     @Override
     public String kindLabelKey() {
-        return KIND;
+        return kindLabelKey;
     }
 
     @Override
@@ -117,9 +211,58 @@ public final class FakeMigration implements StoreMigration {
         return Optional.ofNullable(path).map(String::valueOf);
     }
 
-    /** The plan of the catalog tests, with the original parameters for display. */
+    @Override
+    public Optional<MigrationNote> revertBlocker(StoreInfo store, StoreBackup backup) {
+        return Optional.ofNullable(revertBlocker);
+    }
+
+    @Override
+    public void restore(StoreInfo store, StoreBackup backup) {
+        restoredStore = store;
+        restoredBackup = backup;
+        if (restoreFailure != null) {
+            throw restoreFailure;
+        }
+    }
+
+    @Override
+    public Optional<MigrationNote> revertNotice(StoreInfo store, StoreBackup backup) {
+        return Optional.ofNullable(revertNotice);
+    }
+
+    @Override
+    public Optional<MigrationNote> notMigratable(StoreInfo store) {
+        return Optional.ofNullable(notMigratable);
+    }
+
+    @Override
+    public List<EnvironmentSetting> environment() {
+        return environment;
+    }
+
+    @Override
+    public boolean readsEnvironment() {
+        return readsEnvironment;
+    }
+
     @Override
     public MigrationPlan translate(StoreInfo store, List<ResourceInfo> resources) {
+        MigrationPlan.Builder plan = planOf(store, resources);
+        return plan.build();
+    }
+
+    @Override
+    public MigrationPlan translate(StoreInfo store, List<ResourceInfo> resources, MigrationOptions options) {
+        seenOptions = options;
+        MigrationPlan.Builder plan = planOf(store, resources);
+        if (!options.copyEnvironmentCredentials() && withoutCredentials != null) {
+            plan.note(withoutCredentials);
+        }
+        return plan.build();
+    }
+
+    /** The plan of the catalog tests, with the original parameters for display. */
+    private MigrationPlan.Builder planOf(StoreInfo store, List<ResourceInfo> resources) {
         if (translationFailure != null) {
             throw translationFailure;
         }
@@ -133,7 +276,7 @@ public final class FakeMigration implements StoreMigration {
         for (ResourceInfo resource : resources) {
             plan.nativeName(resource.getId(), resource.getName());
         }
-        return plan.build();
+        return plan;
     }
 
     @Override

@@ -14,6 +14,30 @@ div.wicket-modal div.w_content_container:has(.gs-panel-StorageBrowserPanel) {
     height: 100%;
 }
 
+/*
+ * The dialog opens wide enough for a table of format columns, and is never wider than the window. Above 768px it keeps
+ * 40px of the window free, the margin kept by GeoServer when it centers a dialog. Under that width GeoServer 3 sizes its
+ * dialogs to the window itself. Older versions do not: the first rule holds the dialog in the window for them.
+ */
+div.wicket-modal:has(.gs-panel-StorageBrowserPanel) {
+    max-width: 100vw;
+}
+
+@media (min-width: 769px) {
+    div.wicket-modal:has(.gs-panel-StorageBrowserPanel) {
+        max-width: calc(100vw - 40px);
+    }
+}
+
+/*
+ * GeoServer lays the dialog body out as a flex row, and a flex item is never narrower than its content. A table wider
+ * than the dialog would widen the whole body, and the body would scroll sideways with the buttons. Free to shrink, the
+ * item leaves the scrolling to the listing.
+ */
+div.wicket-modal div.w_content_3:has(.gs-panel-StorageBrowserPanel) {
+    min-width: 0;
+}
+
 .gs-panel-StorageBrowserPanel {
     display: flex;
     flex-direction: column;
@@ -31,6 +55,37 @@ div.wicket-modal div.w_content_container:has(.gs-panel-StorageBrowserPanel) {
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
+}
+
+/*
+ * A value stays on one line. A file name gives way first when the dialog is short of room: it wraps, inside a word
+ * when it must. "overflow-wrap: break-word" would not do: it leaves the minimum width of a table cell at the longest
+ * word, and the table could not get narrower.
+ */
+.gs-panel-StorageBrowserPanel .gs-storage-browser-table td {
+    white-space: nowrap;
+}
+
+.gs-panel-StorageBrowserPanel .gs-storage-browser-table td:first-child {
+    min-width: 10em;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/*
+ * The message of a file without values wraps inside the format columns spanned by its cell, inside a word when it
+ * must: a reason may quote a long path. A zero width with a minimum of the whole cell keeps its text out of the widths computed for
+ * those columns: a long reason does not widen them.
+ */
+.gs-panel-StorageBrowserPanel .gs-storage-browser-table td.gs-storage-browser-message {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.gs-panel-StorageBrowserPanel .gs-storage-browser-table td.gs-storage-browser-message > span {
+    display: block;
+    width: 0;
+    min-width: 100%;
 }
 
 /*

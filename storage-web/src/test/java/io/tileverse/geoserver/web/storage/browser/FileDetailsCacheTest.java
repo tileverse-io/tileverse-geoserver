@@ -83,6 +83,16 @@ class FileDetailsCacheTest {
         assertThat(cache.get("other")).isEmpty();
     }
 
+    @Test
+    void keepsTheRejectionPut() {
+        FileDetailsCache cache = FileDetailsCache.defaults();
+        FileDetails.Rejected rejected = new FileDetails.Rejected("no COG");
+
+        cache.put("key", rejected);
+
+        assertThat(cache.get("key")).contains(rejected);
+    }
+
     private static String keyOf(Properties storageParams, StorageEntry.File file) {
         return FileDetailsCache.key(FileDetailsCache.digest(storageParams), new LengthColumns(), ROOT, file);
     }

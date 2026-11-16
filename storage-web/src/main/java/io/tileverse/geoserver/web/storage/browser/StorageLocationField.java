@@ -43,7 +43,9 @@ public class StorageLocationField extends Panel implements ParamPanel<String> {
 
     private static final long serialVersionUID = 1L;
     private static final String REQUIRED_MARK = " *";
-    private static final int DIALOG_WIDTH = 900;
+    /** Room for a table of format columns with each value on one line. The style sheet caps it at the window. */
+    private static final int DIALOG_WIDTH = 1280;
+
     private static final int DIALOG_HEIGHT = 600;
 
     private final IModel<String> label;
