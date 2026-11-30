@@ -96,6 +96,16 @@
   </properties>
   <dependencyManagement>
     <dependencies>
+      <!-- Versions of the third-party libraries used by GeoTools ${gt.version}, ImageN and imageio-ext among them.
+           Without this import, imageio-ext asks for an older ImageN than the GeoTools modules do, and the
+           dependency convergence check fails. -->
+      <dependency>
+        <groupId>org.geotools</groupId>
+        <artifactId>gt-platform-dependencies</artifactId>
+        <version>${gt.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
       <!-- GeoTools module versions matching gs.version (GeoServer provides the jars at runtime).
            Imported before the engine BOMs: the first import to manage an artifact sets its version. -->
       <dependency>
