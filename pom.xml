@@ -70,12 +70,12 @@
     <parquetry.version>1.0-SNAPSHOT</parquetry.version>
 
     <!-- This branch tracks the GeoServer 3.0 stable series. -->
-    <gs.version>3.0.2</gs.version>
+    <gs.version>3.0.3-SNAPSHOT</gs.version>
     <wicket.version>10.12.0</wicket.version>
-    <!-- GeoTools matching gs.version; the pair moves in lockstep (GeoServer main tracks GeoTools main). -->
-    <gt.version>35.2</gt.version>
+    <!-- GeoTools matching gs.version; the pair moves in lockstep. -->
+    <gt.version>35-SNAPSHOT</gt.version>
     <!-- Jetty used only by the test-scope embedded launcher (Start); keep in step with GeoServer's Jetty. -->
-    <jetty.version>12.1.8</jetty.version>
+    <jetty.version>12.1.15</jetty.version>
     <!-- Servlet API for the test-scope Wicket tester, at the version used by GeoServer 3.1. -->
     <jakarta.servlet.version>6.0.0</jakarta.servlet.version>
 
@@ -96,6 +96,16 @@
   </properties>
   <dependencyManagement>
     <dependencies>
+      <!-- Versions of the third-party libraries used by GeoTools ${gt.version}, ImageN and imageio-ext among them.
+           Without this import, imageio-ext asks for an older ImageN than the GeoTools modules do, and the
+           dependency convergence check fails. -->
+      <dependency>
+        <groupId>org.geotools</groupId>
+        <artifactId>gt-platform-dependencies</artifactId>
+        <version>${gt.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
       <!-- GeoTools module versions matching gs.version (GeoServer provides the jars at runtime).
            Imported before the engine BOMs: the first import to manage an artifact sets its version. -->
       <dependency>
@@ -547,7 +557,7 @@
           <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-framework-bom</artifactId>
-            <version>7.0.7</version>
+            <version>7.0.10</version>
             <type>pom</type>
             <scope>import</scope>
           </dependency>
@@ -640,14 +650,6 @@
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
             <version>33.6.0-jre</version>
-          </dependency>
-          <!-- GeoTools 35 manages imagen-core at 0.9.2, but the imageio-ext 2.1.2 release POM pulled by gt-geotiff
-               declares 0.9.3-SNAPSHOT. Pin the version shipped by GeoServer 3.0 because GeoTools' management does
-               not reach this build. -->
-          <dependency>
-            <groupId>org.eclipse.imagen</groupId>
-            <artifactId>imagen-core</artifactId>
-            <version>0.9.2</version>
           </dependency>
         </dependencies>
       </dependencyManagement>
