@@ -69,8 +69,8 @@
     </dependency>
     <!--
       GeoTools already ships JTS; override its transitive compile scope to provided to keep the plugin assembly from
-      duplicating it in WEB-INF/lib. Jackson 3 stays bundled: GeoServer 2.28 ships Jackson 2 only, and the two
-      coexist.
+      duplicating it in WEB-INF/lib. Jackson 3 stays bundled because GeoServer 2.28 ships Jackson 2 only. Both share
+      the jackson-annotations jar shipped by GeoServer, and the root POM picks the Jackson 3 line built against it.
     -->
     <dependency>
       <groupId>org.locationtech.jts</groupId>
