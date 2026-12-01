@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import org.apache.wicket.Component;
@@ -196,6 +197,75 @@ class StorageBrowserPanelTest {
         tester.clickLink(BROWSER + ":content:refresh", true);
 
         assertThat(tester.getLastResponseAsString()).contains(">17<");
+    }
+
+    // the reason takes the place of the two format cells of its row, and reaches the page escaped
+    @Test
+    void aRejectedFileSpansItsReason() throws IOException {
+        createFiles("abc.txt", "rejected.txt");
+        renderWhileReadsWait();
+        awaitReadsOfFilesNamed("");
+
+        pollLoadingCells();
+
+        assertThat(tester.getLastResponseAsString())
+                .containsOnlyOnce("colspan=\"2\"")
+                .containsOnlyOnce("not a text file: &lt;binary&gt;")
+                .contains(">7<");
+        assertThat(tester.getLastRenderedPage().getBehaviors(FormatCellsTimer.class))
+                .as("nothing is left to poll")
+                .isEmpty();
+    }
+
+    @Test
+    void anUnreadFileSpansItsReason() throws IOException {
+        createFiles("broken.txt");
+        renderWhileReadsWait();
+        awaitReadsOfFilesNamed("");
+
+        pollLoadingCells();
+
+        assertThat(tester.getLastResponseAsString())
+                .containsOnlyOnce("colspan=\"2\"")
+                .containsOnlyOnce("unavailable: truncated file");
+    }
+
+    // the shared cache answers before the row is built: it needs no loading cell and no second paint
+    @Test
+    void aKnownRejectionShowsAtOnce() throws IOException {
+        createFiles("rejected.txt");
+        render("", StorageBrowsing.of(PickMode.FILE, new LengthColumns()));
+        awaitReadsOfFilesNamed("");
+
+        tester.clickLink(BROWSER + ":content:refresh", true);
+
+        assertThat(tester.getLastResponseAsString())
+                .containsOnlyOnce("colspan=\"2\"")
+                .containsOnlyOnce("not a text file: &lt;binary&gt;");
+    }
+
+    // a read ends on another thread while its row is painted: the cells of the row must agree on its layout
+    @ParameterizedTest
+    @MethodSource("cellsConfiguredBeforeTheReadEnds")
+    void aReadEndingMidPaintKeepsTheRow(int cellsConfigured) throws IOException {
+        createFiles("rejected.txt");
+        endTheReadsAfterConfiguring(cellsConfigured);
+
+        renderWhileReadsWait();
+
+        assertThat(tester.getLastResponseAsString())
+                .as("the row keeps a cell per column until its cells are polled")
+                .doesNotContain("colspan");
+
+        pollLoadingCells();
+
+        assertThat(tester.getLastResponseAsString())
+                .containsOnlyOnce("colspan=\"2\"")
+                .containsOnlyOnce("not a text file: &lt;binary&gt;");
+    }
+
+    static Stream<Arguments> cellsConfiguredBeforeTheReadEnds() {
+        return Stream.of(Arguments.of(1), Arguments.of(2));
     }
 
     @Test
@@ -546,6 +616,20 @@ class StorageBrowserPanelTest {
         } finally {
             HeldLengthColumns.release();
         }
+    }
+
+    /**
+     * Ends the held reads while the page is being configured for its render, once {@code cells} loading cells are
+     * configured: the cells configured before and after see different answers from the browser.
+     */
+    private void endTheReadsAfterConfiguring(int cells) {
+        AtomicInteger configured = new AtomicInteger();
+        tester.getApplication().getComponentOnConfigureListeners().add(component -> {
+            if (component instanceof FormatCell && configured.incrementAndGet() == cells) {
+                HeldLengthColumns.release();
+                awaitReadsOfFilesNamed("");
+            }
+        });
     }
 
     /** Registers GeoServer's converter for File on the tester's application, over the given data directory. */

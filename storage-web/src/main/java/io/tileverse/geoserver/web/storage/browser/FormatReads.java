@@ -161,7 +161,7 @@ final class FormatReads {
         if (known || !columns.reads(BrowserEntry.nameOf(key))) {
             return false;
         }
-        Optional<FileDetails.Values> cached = cache.get(cacheKey(file, storage));
+        Optional<FileDetails.Read> cached = cache.get(cacheKey(file, storage));
         cached.ifPresent(found -> values.put(key, found));
         return cached.isEmpty();
     }
@@ -199,6 +199,9 @@ final class FormatReads {
     private FileDetails read(StorageEntry.File file, Storage readStorage) {
         try (RangeReader reader = readStorage.openRangeReader(file)) {
             return new FileDetails.Values(columns.read(reader));
+        } catch (FileRejectedException rejected) {
+            // The reason passes the filter of a failure: a store may quote a signed URL in it.
+            return new FileDetails.Rejected(FailureMessages.of(rejected, storageParams));
         } catch (IOException | RuntimeException e) {
             return new FileDetails.Unavailable(FailureMessages.of(e, storageParams));
         }
@@ -207,7 +210,7 @@ final class FormatReads {
     private synchronized void finished(
             StorageEntry.File file, OpenStorage readStorage, int readGeneration, FileDetails details) {
         running.remove(new RunningRead(file.key(), readGeneration));
-        if (details instanceof FileDetails.Values read) {
+        if (details instanceof FileDetails.Read read) {
             cache.put(cacheKey(file, readStorage), read);
         }
         if (readGeneration == generation && !closed) {

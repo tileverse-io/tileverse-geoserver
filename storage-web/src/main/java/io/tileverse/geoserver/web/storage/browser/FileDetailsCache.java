@@ -28,18 +28,19 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import io.tileverse.storage.StorageEntry;
 
 /**
- * The format values read recently, shared by the browsers of the server: a file shown again, in another dialog or
- * another folder, needs no read. Failed reads stay out: they go with the listing, and Refresh reads them again.
+ * What the columns found in the files read recently, values or a rejection, shared by the browsers of the server: a
+ * file shown again, in another dialog or another folder, needs no read. Failed reads stay out: they go with the
+ * listing, and Refresh reads them again.
  */
 final class FileDetailsCache {
 
     private static final int MAXIMUM_SIZE = 10_000;
     private static final Duration EXPIRY = Duration.ofMinutes(30);
 
-    private final Cache<String, FileDetails.Values> values;
+    private final Cache<String, FileDetails.Read> reads;
 
     FileDetailsCache(int maximumSize, Duration expiry) {
-        this.values = Caffeine.newBuilder()
+        this.reads = Caffeine.newBuilder()
                 .maximumSize(maximumSize)
                 .expireAfterWrite(expiry)
                 .build();
@@ -49,18 +50,18 @@ final class FileDetailsCache {
         return new FileDetailsCache(MAXIMUM_SIZE, EXPIRY);
     }
 
-    Optional<FileDetails.Values> get(String key) {
-        return Optional.ofNullable(values.getIfPresent(key));
+    Optional<FileDetails.Read> get(String key) {
+        return Optional.ofNullable(reads.getIfPresent(key));
     }
 
-    void put(String key, FileDetails.Values read) {
-        values.put(key, read);
+    void put(String key, FileDetails.Read read) {
+        reads.put(key, read);
     }
 
     /**
-     * The key of the values of {@code file}: a SHA-256 of what decides them. The storage parameters, secrets included,
-     * keep different credentials apart, while stores reading with the server's own credentials share entries. The
-     * version of the file is its etag, or its size and date when the backend gives no etag.
+     * The key of what the columns find in {@code file}: a SHA-256 of what decides it. The storage parameters, secrets
+     * included, keep different credentials apart, while stores reading with the server's own credentials share entries.
+     * The version of the file is its etag, or its size and date when the backend gives no etag.
      */
     static String key(String parametersDigest, FileColumns columns, URI root, StorageEntry.File file) {
         String version = file.etag().orElseGet(() -> file.size() + "@" + file.lastModified());
