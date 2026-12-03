@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 
 import org.geoserver.catalog.Catalog;
 import org.geoserver.catalog.CoverageInfo;
@@ -88,13 +89,27 @@ public final class StoreMigrator {
      * @throws MigrationFailedException when a save fails
      */
     public void revert(StoreInfo store) {
+        revert(store, StoreMigrator::restoreNothingMore);
+    }
+
+    /**
+     * Reverts the store as {@link #revert(StoreInfo)} does, and lets the restore hook put back what the plan removed.
+     * The hook runs once the type, url and parameters of the backup are back on the store, before the store is saved. A
+     * failure of the hook fails the revert like a failed save: the resources get their names back and the store keeps
+     * its backup.
+     *
+     * @throws IllegalStateException when the store has no backup
+     * @throws MigrationFailedException when the hook or a save fails
+     */
+    public void revert(StoreInfo store, BiConsumer<StoreInfo, StoreBackup> restore) {
         StoreInfo current = fresh(store);
         StoreBackup backup = requireBackup(current);
         List<ResourceInfo> resources = resourcesOf(current);
         Renaming renaming = new Renaming();
         try {
             renaming.rename(resources, backup.nativeNames());
-            restore(current, backup);
+            restoreOriginal(current, backup);
+            restore.accept(current, backup);
             catalog.save(current);
         } catch (RuntimeException e) {
             renaming.undo(e);
@@ -200,13 +215,18 @@ public final class StoreMigrator {
         store.getMetadata().put(MigrationMarker.KEY, cipher.encode(backupText));
     }
 
-    private static void restore(StoreInfo store, StoreBackup backup) {
+    private static void restoreOriginal(StoreInfo store, StoreBackup backup) {
         store.setType(backup.type());
         if (store instanceof CoverageStoreInfo coverageStore) {
             coverageStore.setURL(backup.url());
         }
         replaceParameters(store, backup.connectionParameters());
         store.getMetadata().remove(MigrationMarker.KEY);
+    }
+
+    /** The restore hook of a revert without a migration to complete it. */
+    private static void restoreNothingMore(StoreInfo store, StoreBackup backup) {
+        // the type, url, parameters and native names are the whole backup
     }
 
     private static void replaceParameters(StoreInfo store, Map<String, ? extends Serializable> parameters) {

@@ -483,15 +483,15 @@ class StorageBrowserTest {
 
     @Test
     void rowsWithoutValuesComeLast() throws IOException {
-        createFiles("sub/x.tif", "aaa.txt", "b.bin", "broken.txt", "c.txt");
+        createFiles("sub/x.tif", "aaa.txt", "b.bin", "broken.txt", "c.txt", "rejected.txt");
         browser = openLocal("", StorageBrowsing.of(PickMode.FILE, new LengthColumns()));
         browser.sortBy(LengthColumns.LENGTH, browser.rows());
         executor.runAll();
 
         assertThat(namesOf(sorted(LengthColumns.LENGTH, true)))
-                .containsExactly("sub", "c.txt", "aaa.txt", "b.bin", "broken.txt");
+                .containsExactly("sub", "c.txt", "aaa.txt", "b.bin", "broken.txt", "rejected.txt");
         assertThat(namesOf(sorted(LengthColumns.LENGTH, false)))
-                .containsExactly("sub", "aaa.txt", "c.txt", "b.bin", "broken.txt");
+                .containsExactly("sub", "aaa.txt", "c.txt", "b.bin", "broken.txt", "rejected.txt");
     }
 
     @Test

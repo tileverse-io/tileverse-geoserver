@@ -36,12 +36,13 @@ public interface FileColumns extends Serializable {
     boolean reads(String fileName);
 
     /**
-     * Reads the values of one file. A file rejected by the store is no failure: the values say why, as the COG status
-     * does.
+     * Reads the values of one file.
      *
      * @param file the reader of the file, closed by the caller after the read; an implementation may close it too
      * @return the values by column key, leaving out the columns without a value
-     * @throws IOException if the file cannot be read; its cells then show "unavailable"
+     * @throws FileRejectedException if the store rejects the file, as the COG store rejects a TIFF that is no COG; the
+     *     reason then shows across the cells of the file
+     * @throws IOException if the file cannot be read; "unavailable" and the reason then show across its cells
      */
     Map<String, ColumnValue> read(RangeReader file) throws IOException;
 }

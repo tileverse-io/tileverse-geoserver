@@ -19,6 +19,8 @@ import java.io.Serializable;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -224,6 +226,47 @@ class StoreMigratorTest {
     }
 
     @Test
+    void revertRunsTheRestoreHook() {
+        MigrationCatalogs catalogs = MigrationCatalogs.withStores();
+        StoreMigrator migrator = migrator(catalogs);
+        migrator.apply(catalogs.vectors(), "test-migration", vectorsPlan(catalogs));
+        List<HookView> seen = new ArrayList<>();
+        BiConsumer<StoreInfo, StoreBackup> restore = (store, backup) -> {
+            boolean savedWithMarker = MigrationMarker.isOn(catalogs.vectors());
+            seen.add(new HookView(store.getType(), parameterTexts(store), savedWithMarker, backup.migrationId()));
+            store.getMetadata().put("restored", "yes");
+        };
+
+        migrator.revert(catalogs.vectors(), restore);
+
+        assertThat(seen).singleElement().satisfies(view -> {
+            assertThat(view.type()).isEqualTo("Old");
+            assertThat(view.parameters()).containsEntry("uri", "file:/d/roads.parquet");
+            assertThat(view.savedWithMarker()).isTrue();
+            assertThat(view.migrationId()).isEqualTo("test-migration");
+        });
+        assertThat(catalogs.vectors().getMetadata()).containsEntry("restored", "yes");
+        assertThat(MigrationMarker.isOn(catalogs.vectors())).isFalse();
+    }
+
+    @Test
+    void failedHookKeepsTheMarker() {
+        MigrationCatalogs catalogs = MigrationCatalogs.withStores();
+        StoreMigrator migrator = migrator(catalogs);
+        migrator.apply(catalogs.vectors(), "test-migration", vectorsPlan(catalogs));
+        DataStoreInfo migrated = catalogs.vectors();
+        BiConsumer<StoreInfo, StoreBackup> failing = (store, backup) -> {
+            throw new IllegalStateException("restore refused by the test");
+        };
+
+        assertThatThrownBy(() -> migrator.revert(migrated, failing)).isInstanceOf(MigrationFailedException.class);
+
+        assertThat(MigrationMarker.isOn(catalogs.vectors())).isTrue();
+        assertThat(catalogs.vectors().getType()).isEqualTo("New");
+        assertThat(catalogs.roads().getNativeName()).isEqualTo("roads");
+    }
+
+    @Test
     void discardRemovesTheMarker() {
         MigrationCatalogs catalogs = MigrationCatalogs.withStores();
         StoreMigrator migrator = migrator(catalogs);
@@ -274,6 +317,12 @@ class StoreMigratorTest {
         store.getConnectionParameters().forEach((key, value) -> texts.put(key, String.valueOf(value)));
         return texts;
     }
+
+    /**
+     * The store as seen by a restore hook: its type and parameters, whether the catalog still holds it with its marker,
+     * and the migration named by the backup.
+     */
+    private record HookView(String type, Map<String, String> parameters, boolean savedWithMarker, String migrationId) {}
 
     /** A catalog refusing to save stores once told to, as a failing catalog backend would. */
     private static final class StoreSaveFailingCatalog extends CatalogImpl {

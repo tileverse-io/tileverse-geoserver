@@ -1,0 +1,16 @@
+<layer>
+  <name>sample-http</name>
+  <id>LayerInfoImpl--656b7118:1a0f440a564:-7fe5</id>
+  <type>RASTER</type>
+  <defaultStyle>
+    <id>StyleInfoImpl--1b718b8f:19f311dfce5:-7ffd</id>
+  </defaultStyle>
+  <resource class="coverage">
+    <id>CoverageInfoImpl--656b7118:1a0f440a564:-7fe6</id>
+  </resource>
+  <attribution>
+    <logoWidth>0</logoWidth>
+    <logoHeight>0</logoHeight>
+  </attribution>
+  <dateCreated>2026-09-30 21:38:29.16 UTC</dateCreated>
+</layer>
