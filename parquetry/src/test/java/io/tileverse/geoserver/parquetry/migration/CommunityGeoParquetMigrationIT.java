@@ -332,7 +332,6 @@ public class CommunityGeoParquetMigrationIT extends GeoServerSystemTestSupport {
         assertEquals(List.of(expected), result.notes());
     }
 
-    // the community store may publish a layer per Hive partition, unknown to the pinned Parquetry
     @Test
     public void missingFolderLayerBlocks() {
         DataStoreInfo store = addCommunityStore(folderGlobUri());
@@ -341,8 +340,7 @@ public class CommunityGeoParquetMigrationIT extends GeoServerSystemTestSupport {
         CheckResult result = check(store);
 
         MigrationNote notFound = MigrationNote.blocker("GeoParquetMigration.layersNotFound", "nowhere");
-        MigrationNote needsNewer = MigrationNote.info("GeoParquetMigration.needsNewerParquetry");
-        assertEquals(List.of(notFound, needsNewer), result.notes());
+        assertEquals(List.of(notFound), result.notes());
     }
 
     @Test
@@ -390,9 +388,9 @@ public class CommunityGeoParquetMigrationIT extends GeoServerSystemTestSupport {
         assertEquals(List.of(expected), result.layers().get(0).notes());
     }
 
-    // the community store needs a recursive glob to read a Hive tree, unknown to the pinned Parquetry
+    // max_hive_depth=0 is the whole tree as one layer named after its folder; the recursive glob is kept as written
     @Test
-    public void hiveGlobMergesFromRoot() throws IOException {
+    public void hiveDepthZeroIsOneLayer() throws IOException {
         DataStoreInfo store = addHiveStore("0");
         addFeatureType(store, "hive", "hive", DefaultGeographicCRS.WGS84);
 
@@ -400,23 +398,54 @@ public class CommunityGeoParquetMigrationIT extends GeoServerSystemTestSupport {
 
         assertNotEquals(CheckOutcome.BLOCKED, result.outcome());
         Map<String, Serializable> parameters = result.plan().targetParameters();
-        assertEquals("merged", parameters.get("layer-grouping"));
-        assertEquals(hiveRootUri(), parameters.get("geoparquet"));
-        MigrationNote rewritten = MigrationNote.info("GeoParquetMigration.locationRewritten", hiveRootUri());
-        assertTrue(result.plan().notes().contains(rewritten));
+        assertEquals("partition", parameters.get("layer-grouping"));
+        assertEquals("0", parameters.get("partition-depth"));
+        assertEquals(hiveGlobUri(), parameters.get("geoparquet"));
+        assertFalse(hasNote(result.plan().notes(), "GeoParquetMigration.locationRewritten"));
     }
 
     @Test
-    public void hivePartitionsNeedNewer() throws IOException {
+    public void hiveDepthGroupsPartitions() throws IOException {
         DataStoreInfo store = addHiveStore("1");
         addFeatureType(store, "theme_a", "theme_a", DefaultGeographicCRS.WGS84);
         addFeatureType(store, "theme_b", "theme_b", DefaultGeographicCRS.WGS84);
 
         CheckResult result = check(store);
 
-        MigrationNote notFound = MigrationNote.blocker("GeoParquetMigration.layersNotFound", "theme_a, theme_b");
-        MigrationNote needsNewer = MigrationNote.info("GeoParquetMigration.needsNewerParquetry");
-        assertEquals(List.of(notFound, needsNewer), result.notes());
+        assertNotEquals(CheckOutcome.BLOCKED, result.outcome());
+        Map<String, Serializable> parameters = result.plan().targetParameters();
+        assertEquals("partition", parameters.get("layer-grouping"));
+        assertEquals("1", parameters.get("partition-depth"));
+    }
+
+    // without max_hive_depth the community store publishes a layer per partition of the deepest level
+    @Test
+    public void hiveLeafPartitionsMigrate() throws IOException {
+        DataStoreInfo store = addHiveStore(null);
+        addFeatureType(store, "theme_a_type_x", "theme_a_type_x", DefaultGeographicCRS.WGS84);
+        addFeatureType(store, "theme_a_type_y", "theme_a_type_y", DefaultGeographicCRS.WGS84);
+        addFeatureType(store, "theme_b_type_z", "theme_b_type_z", DefaultGeographicCRS.WGS84);
+
+        CheckResult result = check(store);
+
+        assertNotEquals(CheckOutcome.BLOCKED, result.outcome());
+        Map<String, Serializable> parameters = result.plan().targetParameters();
+        assertEquals("partition", parameters.get("layer-grouping"));
+        assertFalse(parameters.containsKey("partition-depth"));
+    }
+
+    // the files of theme=a have different columns: the layer has the columns of both
+    @Test
+    public void hivePartitionLayerServes() throws IOException {
+        DataStoreInfo store = addHiveStore("1");
+        FeatureTypeInfo themeA = addFeatureType(store, "theme_a", "theme_a", DefaultGeographicCRS.WGS84);
+        addFeatureType(store, "theme_b", "theme_b", DefaultGeographicCRS.WGS84);
+        CheckResult result = check(store);
+
+        migrator(BackupCipher.NONE).apply(store, CommunityGeoParquetMigration.ID, result.plan());
+
+        FeatureTypeInfo migrated = getCatalog().getFeatureType(themeA.getId());
+        assertEquals(6, featureCount(migrated));
     }
 
     @Test
@@ -509,11 +538,13 @@ public class CommunityGeoParquetMigrationIT extends GeoServerSystemTestSupport {
      * A store over a Hive tree with two partition levels, read through a recursive glob as the community module needs.
      */
     private DataStoreInfo addHiveStore(String maxHiveDepth) throws IOException {
-        copyIntoHiveTree("theme=a/type=x");
-        copyIntoHiveTree("theme=a/type=y");
-        copyIntoHiveTree("theme=b/type=z");
-        DataStoreInfo store = communityStore(hiveRootUri() + "**/*.parquet");
-        store.getConnectionParameters().put("max_hive_depth", maxHiveDepth);
+        copyIntoHiveTree("theme=a/type=x", POINTS_FILE);
+        copyIntoHiveTree("theme=a/type=y", COVERING_FILE);
+        copyIntoHiveTree("theme=b/type=z", POINTS_FILE);
+        DataStoreInfo store = communityStore(hiveGlobUri());
+        if (maxHiveDepth != null) {
+            store.getConnectionParameters().put("max_hive_depth", maxHiveDepth);
+        }
         getCatalog().add(store);
         return getCatalog().getDataStore(store.getId());
     }
@@ -614,16 +645,17 @@ public class CommunityGeoParquetMigrationIT extends GeoServerSystemTestSupport {
         return "file:" + folder.toAbsolutePath() + File.separator + "*.parquet";
     }
 
-    private String hiveRootUri() {
+    /** The recursive glob over the Hive tree, as written by the community module. */
+    private String hiveGlobUri() {
         Path root = folder.resolve("hive");
-        return "file:" + root.toAbsolutePath() + File.separator;
+        return "file:" + root.toAbsolutePath() + File.separator + "**/*.parquet";
     }
 
-    private void copyIntoHiveTree(String partition) throws IOException {
+    private void copyIntoHiveTree(String partition, String fixtureName) throws IOException {
         Path partitionFolder = folder.resolve("hive").resolve(partition);
         Files.createDirectories(partitionFolder);
         Path relativeFile = folder.relativize(partitionFolder.resolve("data.parquet"));
-        copyFixture(POINTS_FILE, relativeFile.toString());
+        copyFixture(fixtureName, relativeFile.toString());
     }
 
     private void copyFixture(String fileName) throws IOException {
