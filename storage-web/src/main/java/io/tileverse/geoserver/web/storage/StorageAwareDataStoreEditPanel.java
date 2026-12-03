@@ -25,6 +25,8 @@ import java.util.Properties;
 import org.apache.wicket.AttributeModifier;
 import org.apache.wicket.Component;
 import org.apache.wicket.markup.html.form.Form;
+import org.apache.wicket.markup.html.list.ListItem;
+import org.apache.wicket.markup.html.list.ListView;
 import org.apache.wicket.markup.html.panel.EmptyPanel;
 import org.apache.wicket.markup.html.panel.Panel;
 import org.apache.wicket.model.IModel;
@@ -56,6 +58,12 @@ import io.tileverse.geoserver.web.storage.browser.StorageLocationField;
  * <p>A subclass returning a {@link StorageBrowsing} from {@link #browsing(String)} for a location parameter gets a
  * "Browse..." button next to its field.
  *
+ * <p>The namespace has no row: the page keeps it equal to the namespace of the workspace of the store, and GeoServer's
+ * row could only show it.
+ *
+ * <p>The tooltip of a parameter row is the description of the parameter, in English, as on GeoServer's own page. A
+ * bundle entry {@code <key>.tooltip} translates it.
+ *
  * <p>Adapted from GeoServer's {@code PMTilesDataStoreEditPanel} (c) Open Source Geospatial Foundation, GPL-2.0.
  */
 // S110: the GeoServer/Wicket panel hierarchy (DefaultDataStoreEditPanel) exceeds Sonar's parent-count limit.
@@ -64,6 +72,11 @@ public abstract class StorageAwareDataStoreEditPanel extends DefaultDataStoreEdi
 
     private static final String NAMESPACE_KEY = "namespace";
     private static final String TITLE_ATTRIBUTE = "title";
+
+    /** The ids of the parameter rows and of their input, in the markup of GeoServer's stock panel. */
+    private static final String PARAMETER_ROWS_ID = "parameters";
+
+    private static final String PARAMETER_INPUT_ID = "parameterPanel";
 
     private final BackendSelection selection;
     private final boolean cachingParameters;
@@ -74,13 +87,16 @@ public abstract class StorageAwareDataStoreEditPanel extends DefaultDataStoreEdi
     /** The defaults declared by the store's factory for its {@code storage.*} parameters, by key. */
     private final Map<String, Serializable> storeDefaults;
 
+    /** The descriptions of the other parameters, by key, shown as the tooltips of their rows. */
+    private final Map<String, String> parameterDescriptions;
+
     /**
      * Created once, for the first {@code storage.*} parameter; relies on GeoServer's parameter list reusing its items,
      * since a repopulated list would give that parameter a placeholder and drop the section.
      */
     private StorageParamsPanel storageSection;
 
-    /** Stand-ins for the other {@code storage.*} parameters. */
+    /** Stand-ins for the other {@code storage.*} parameters, and for the parameters rendered by another row. */
     private final List<Component> storagePlaceholders = new ArrayList<>();
 
     /** A panel reading no store URL: a single-provider store opens on its stored provider only. */
@@ -107,6 +123,7 @@ public abstract class StorageAwareDataStoreEditPanel extends DefaultDataStoreEdi
         this.cachingParameters = cachingParameters;
         this.locationKeys = List.copyOf(locationKeys);
         this.storeDefaults = storageDefaultsOf(storeEditForm.getModelObject());
+        this.parameterDescriptions = descriptionsOf(storeEditForm.getModelObject());
     }
 
     /**
@@ -121,6 +138,18 @@ public abstract class StorageAwareDataStoreEditPanel extends DefaultDataStoreEdi
             }
         }
         return defaults;
+    }
+
+    /** The descriptions of the parameters outside the storage section, as GeoServer's page shows them. */
+    private static Map<String, String> descriptionsOf(DataStoreInfo store) {
+        Map<String, String> descriptions = new HashMap<>();
+        for (Param param : factoryOf(store).getParametersInfo()) {
+            String description = new ParamInfo(param).getTitle();
+            if (!isStorageParam(param.key) && description != null) {
+                descriptions.put(param.key, description);
+            }
+        }
+        return descriptions;
     }
 
     private static DataAccessFactory factoryOf(DataStoreInfo store) {
@@ -152,6 +181,7 @@ public abstract class StorageAwareDataStoreEditPanel extends DefaultDataStoreEdi
         alignNamespaceWithWorkspace(storeInfo);
         hidePlaceholderRows();
         dropTooltipFromStorageSection();
+        translateParameterTooltips();
     }
 
     /**
@@ -181,10 +211,37 @@ public abstract class StorageAwareDataStoreEditPanel extends DefaultDataStoreEdi
         if (storageSection == null) {
             return;
         }
-        List<AttributeModifier> modifiers = storageSection.getBehaviors(AttributeModifier.class);
+        removeTitles(storageSection);
+    }
+
+    /** Replaces the description added as a tooltip by GeoServer's stock list with its translation. */
+    private void translateParameterTooltips() {
+        ListView<?> rows = (ListView<?>) get(PARAMETER_ROWS_ID);
+        for (Component row : rows) {
+            translateTooltipOf((ListItem<?>) row);
+        }
+    }
+
+    private void translateTooltipOf(ListItem<?> row) {
+        String key = String.valueOf(row.getModelObject());
+        String description = parameterDescriptions.get(key);
+        Component input = row.get(PARAMETER_INPUT_ID);
+        if (description == null || input == null || hasTranslatedTooltip(input)) {
+            return;
+        }
+        removeTitles(input);
+        input.add(new TranslatedTooltip(Tooltips.of(key, input, description)));
+    }
+
+    private static boolean hasTranslatedTooltip(Component input) {
+        return !input.getBehaviors(TranslatedTooltip.class).isEmpty();
+    }
+
+    private static void removeTitles(Component component) {
+        List<AttributeModifier> modifiers = component.getBehaviors(AttributeModifier.class);
         for (AttributeModifier modifier : modifiers) {
             if (TITLE_ATTRIBUTE.equals(modifier.getAttribute())) {
-                storageSection.remove(modifier);
+                component.remove(modifier);
             }
         }
     }
@@ -192,6 +249,9 @@ public abstract class StorageAwareDataStoreEditPanel extends DefaultDataStoreEdi
     @Override
     protected Panel getInputComponent(
             String componentId, IModel<Map<String, Serializable>> paramsModel, ParamInfo paramMetadata) {
+        if (NAMESPACE_KEY.equals(paramMetadata.getName())) {
+            return placeholder(componentId);
+        }
         Optional<StorageBrowsing> browsing = browsing(paramMetadata.getName());
         if (browsing.isPresent()) {
             return locationField(componentId, paramsModel, paramMetadata, browsing.get());
@@ -244,11 +304,24 @@ public abstract class StorageAwareDataStoreEditPanel extends DefaultDataStoreEdi
         return !StorageParamVisibility.groupOf(paramName).isEmpty();
     }
 
-    private Panel placeholder(String componentId) {
+    /**
+     * A stand-in for a parameter rendered by another row. The page hides the whole row of the parameter.
+     *
+     * @param componentId the id given to {@link #getInputComponent}
+     */
+    protected Panel placeholder(String componentId) {
         EmptyPanel placeholder = new EmptyPanel(componentId);
         placeholder.setVisible(false);
         storagePlaceholders.add(placeholder);
         return placeholder;
+    }
+
+    /** The translated tooltip of a parameter row, told apart from the one added by GeoServer. */
+    private static final class TranslatedTooltip extends AttributeModifier {
+
+        TranslatedTooltip(IModel<String> text) {
+            super(TITLE_ATTRIBUTE, text);
+        }
     }
 
     /**
