@@ -148,6 +148,43 @@ class FormatReadsTest {
     }
 
     @Test
+    void aRejectedFileGivesItsReason() throws IOException {
+        FormatReads reads = reads(new Properties(), 4);
+
+        reads.show(files("rejected.txt"));
+        executor.runAll();
+
+        assertThat(reads.details("rejected.txt")).contains(new FileDetails.Rejected(LengthColumns.REJECTION));
+    }
+
+    // a rejection holds until the file changes, as its values would: another dialog needs no read
+    @Test
+    void rejectionsStayInTheCache() throws IOException {
+        List<StorageEntry.File> shown = files("rejected.txt");
+        reads(new Properties(), 4).show(shown);
+        executor.runAll();
+
+        FormatReads second = reads(new Properties(), 4);
+        second.show(shown);
+
+        assertThat(executor.pending()).isZero();
+        assertThat(second.details("rejected.txt")).contains(new FileDetails.Rejected(LengthColumns.REJECTION));
+    }
+
+    // a store may quote a signed URL in its reason: the values of the storage parameters stay off the page
+    @Test
+    void aRejectionHidesParameterValues() throws IOException {
+        Properties storageParams = new Properties();
+        storageParams.setProperty("storage.s3.aws-secret-access-key", "binary");
+        FormatReads reads = reads(storageParams, 4);
+
+        reads.show(files("rejected.txt"));
+        executor.runAll();
+
+        assertThat(reads.details("rejected.txt")).contains(new FileDetails.Rejected("not a text file: <***>"));
+    }
+
+    @Test
     void resetDropsTheValues() throws IOException {
         List<StorageEntry.File> shown = files("a.txt");
         FormatReads reads = reads(new Properties(), 4);

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright (c) 2026 Multivers.io
+
+  This program is free software; you can redistribute it and/or modify it under
+  the terms of the GNU General Public License as published by the Free Software
+  Foundation; either version 2 of the License, or (at your option) any later
+  version.
+
+  This program is distributed in the hope that it will be useful, but WITHOUT
+  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+  FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+-->
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xmlns:context="http://www.springframework.org/schema/context"
+       xsi:schemaLocation="
+             http://www.springframework.org/schema/beans
+             http://www.springframework.org/schema/beans/spring-beans.xsd
+             http://www.springframework.org/schema/context
+             http://www.springframework.org/schema/context/spring-context.xsd">
+
+  <!--
+    The beans are defined by the @Configuration classes below, which GeoServer Cloud imports directly;
+    annotation-config processes them for vanilla GeoServer.
+  -->
+  <context:annotation-config/>
+  <bean class="io.tileverse.geoserver.cog.config.CogConfiguration"/>
+  <bean class="io.tileverse.geoserver.cog.config.CogWebConfiguration"/>
+  <bean class="io.tileverse.geoserver.cog.config.CogCachesConfiguration"/>
+  <bean class="io.tileverse.geoserver.cog.config.CogMigrationConfiguration"/>
+</beans>

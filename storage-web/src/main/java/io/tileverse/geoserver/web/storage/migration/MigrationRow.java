@@ -16,7 +16,8 @@ import java.io.Serializable;
 
 /**
  * A store as listed by the migration page. The location has no secrets. The reason is the note explaining the state,
- * null when there is none.
+ * null when there is none. A migrated store whose revert is refused for now has revertBlocked set. A recognized store
+ * refused by its migration has notMigratable set.
  */
 public record MigrationRow(
         String storeId,
@@ -26,12 +27,14 @@ public record MigrationRow(
         String location,
         int layers,
         RowState state,
-        MigrationNote reason)
+        MigrationNote reason,
+        boolean revertBlocked,
+        boolean notMigratable)
         implements Serializable {
 
-    /** A running job or a migrated store leaves nothing to check. */
+    /** A running job, a migrated store or a store that cannot be migrated leaves nothing to check. */
     public boolean canCheck() {
-        return state != RowState.WORKING && state != RowState.MIGRATED;
+        return state != RowState.WORKING && state != RowState.MIGRATED && !notMigratable;
     }
 
     public boolean canMigrate() {
@@ -39,6 +42,11 @@ public record MigrationRow(
     }
 
     public boolean canRevert() {
+        return state == RowState.MIGRATED && !revertBlocked;
+    }
+
+    /** A blocked revert leaves the discard possible: the administrator may keep the migrated store. */
+    public boolean canDiscard() {
         return state == RowState.MIGRATED;
     }
 }

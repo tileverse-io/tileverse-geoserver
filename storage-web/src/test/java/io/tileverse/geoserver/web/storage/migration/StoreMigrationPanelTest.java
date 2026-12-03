@@ -46,12 +46,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import io.tileverse.geoserver.web.storage.browser.BrowserTesters;
 import io.tileverse.geoserver.web.storage.browser.ManualExecutor;
+import io.tileverse.geoserver.web.storage.migration.EnvironmentSetting.Origin;
 
 class StoreMigrationPanelTest {
 
     private static final String PANEL = "panel";
     private static final String ITEMS = PANEL + ":table:listContainer:items";
     private static final String STATUS_HEADER = PANEL + ":table:listContainer:sortableLinks:5:header:link";
+    private static final String ENVIRONMENT = PANEL + ":environment";
 
     /** Holds the store "vectors" of type "Old", recognized by the fake migration. */
     private MigrationCatalogs catalogs;
@@ -176,6 +178,32 @@ class StoreMigrationPanelTest {
     }
 
     @Test
+    void discardWorksWhenRevertIsBlocked() {
+        startService(Runnable::run);
+        migrate();
+        migration.answerRevertBlocker(MigrationNote.blocker("a.revert.blocker"));
+        renderService();
+
+        selectTheRow();
+
+        assertThat(isEnabled("revert")).isFalse();
+        assertThat(isEnabled("discard")).isTrue();
+    }
+
+    @Test
+    void revertNoticeIsShown() {
+        startService(Runnable::run);
+        migrate();
+        migration.answerRevertNotice(MigrationNote.info("a.revert.notice"));
+        renderService();
+        selectTheRow();
+
+        tester.clickLink(PANEL + ":revert", true);
+
+        assertThat(tester.getLastResponseAsString()).contains("ws:vectors: a.revert.notice");
+    }
+
+    @Test
     void detailsMaskSecrets() {
         startService(Runnable::run);
         service.check(vectors());
@@ -289,6 +317,52 @@ class StoreMigrationPanelTest {
         assertThat(storesOf(provider)).containsExactly("vectors");
     }
 
+    // The panel adds no mask of its own: the migration masks its secrets
+    @Test
+    void environmentShowsMaskedValues() {
+        migration.answerEnvironment(
+                new EnvironmentSetting("TOKEN_VAR", MigrationPlan.MASK, Origin.ENVIRONMENT_VARIABLE));
+
+        render(Runnable::run);
+
+        tester.assertVisible(ENVIRONMENT);
+        assertThat(tester.getLastResponseAsString())
+                .contains(">TOKEN_VAR<")
+                .contains(">" + MigrationPlan.MASK + "<")
+                .contains(">environment variable<");
+    }
+
+    @Test
+    void noEnvironmentNoSection() {
+        render(Runnable::run);
+
+        tester.assertInvisible(ENVIRONMENT);
+        assertThat(tester.getLastResponseAsString()).doesNotContain("Environment read by the migrations");
+    }
+
+    @Test
+    void untickedBoxReachesTheCheck() {
+        migration.answerEnvironment();
+        render(Runnable::run);
+        untickCopyCredentials();
+        selectTheRow();
+
+        tester.clickLink(PANEL + ":check", true);
+
+        assertThat(migration.seenOptions()).isEqualTo(new MigrationOptions(false));
+    }
+
+    @Test
+    void emptyEnvironmentSaysSo() {
+        migration.answerEnvironment();
+
+        render(Runnable::run);
+
+        tester.assertVisible(ENVIRONMENT + ":kinds:0:none");
+        tester.assertInvisible(ENVIRONMENT + ":kinds:0:table");
+        assertThat(tester.getLastResponseAsString()).contains("None of its settings is set");
+    }
+
     // The page goes to GeoServer's page store: the panel keeps no check result or details
     @Test
     void pageStaysSerializable() {
@@ -296,6 +370,22 @@ class StoreMigrationPanelTest {
         service.check(vectors());
         renderService();
         tester.clickLink(firstItem() + ":itemProperties:5:component:status", true);
+
+        ISerializer serializer = tester.getApplication().getFrameworkSettings().getSerializer();
+        Page page = tester.getLastRenderedPage();
+        byte[] stored = serializer.serialize(page);
+
+        assertThat(stored).isNotNull();
+    }
+
+    @Test
+    void pageWithEnvironmentSerializes() {
+        migration.answerEnvironment(
+                new EnvironmentSetting("TOKEN_VAR", MigrationPlan.MASK, Origin.ENVIRONMENT_VARIABLE));
+        startService(Runnable::run);
+        service.check(vectors());
+        renderService();
+        tester.assertVisible(ENVIRONMENT);
 
         ISerializer serializer = tester.getApplication().getFrameworkSettings().getSerializer();
         Page page = tester.getLastRenderedPage();
@@ -342,6 +432,12 @@ class StoreMigrationPanelTest {
     /** Ticks the box of the only row, as a click of the administrator does. */
     private void selectTheRow() {
         selectRow("vectors");
+    }
+
+    /** Unticks the box as a browser does: an unticked box sends no value. */
+    private void untickCopyCredentials() {
+        CheckBox box = (CheckBox) tester.getComponentFromLastRenderedPage(ENVIRONMENT + ":copyCredentials");
+        tester.executeAjaxEvent(box, "click");
     }
 
     private void selectRow(String store) {

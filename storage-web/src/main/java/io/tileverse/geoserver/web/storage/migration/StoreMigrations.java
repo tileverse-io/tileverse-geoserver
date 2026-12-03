@@ -103,7 +103,7 @@ public final class StoreMigrations {
     public List<MigrationRow> rows() {
         List<MigrationRow> rows = new ArrayList<>();
         for (Recognized recognized : recognizedStores().values()) {
-            rows.add(rowOf(recognized.store(), recognized.migration(), null));
+            rows.add(recognizedRowOf(recognized));
         }
         for (StoreInfo store : migratedStores()) {
             rows.add(migratedRowOf(store));
@@ -112,41 +112,68 @@ public final class StoreMigrations {
         return rows;
     }
 
-    /** Checks the given stores recognized by a migration. A store with a running job is left alone. */
+    /** Checks the given stores with the default choices of the page. */
     public void check(Collection<String> storeIds) {
-        Map<String, Recognized> recognized = recognizedStores();
+        check(storeIds, MigrationOptions.DEFAULTS);
+    }
+
+    /**
+     * Checks the given stores recognized by a migration, with the choices made on the page. A store with a running job,
+     * or a store refused by its migration, is left alone.
+     */
+    public void check(Collection<String> storeIds, MigrationOptions options) {
+        Map<String, Recognized> recognized = migratableStores();
         for (String storeId : storeIds) {
             Recognized store = recognized.get(storeId);
             if (store != null) {
-                submitCheck(storeId, store.migration());
+                submitCheck(storeId, store.migration(), options);
             }
         }
+    }
+
+    /** Migrates the given stores with the default choices of the page. */
+    public void migrate(Collection<String> storeIds) {
+        migrate(storeIds, MigrationOptions.DEFAULTS);
     }
 
     /**
      * Migrates the given stores whose last result is a passed check. The job checks the store again before it writes.
      * The administrator confirmed the check shown. A new check with a worse outcome, or with a difference or a blocker
-     * missing from the check shown, is kept as the new check, and the store stays as it is.
+     * missing from the check shown, is kept as the new check, and the store stays as it is. The new check uses the
+     * given choices: other choices than the ones of the check shown may lead to other notes. A store refused by its
+     * migration is left alone.
      */
-    public void migrate(Collection<String> storeIds) {
-        Map<String, Recognized> recognized = recognizedStores();
+    public void migrate(Collection<String> storeIds, MigrationOptions options) {
+        Map<String, Recognized> recognized = migratableStores();
         for (String storeId : storeIds) {
             Recognized store = recognized.get(storeId);
             Optional<CheckResult> shown = passedCheck(storeId);
             if (store != null && shown.isPresent()) {
-                submitMigration(storeId, store.migration(), shown.get());
+                submitMigration(storeId, store.migration(), shown.get(), options);
             }
         }
     }
 
-    /** Reverts the given migrated stores. A reverted store starts over as not checked. */
+    /**
+     * Reverts the given migrated stores. A reverted store starts over as not checked. A store whose revert is refused
+     * by its migration is left alone, even when the page listed it before the refusal.
+     */
     public void revert(Collection<String> storeIds) {
         for (String storeId : storeIds) {
             Optional<StoreInfo> store = migratedStore(storeId);
-            if (store.isPresent()) {
+            if (store.isPresent() && revertBlockerOf(store.get()).isEmpty()) {
                 submitRevert(storeId);
             }
         }
+    }
+
+    /**
+     * The note of the migration of a migrated store for its revert confirmation. Empty for a store not migrated, with a
+     * backup that cannot be read, or whose migration is not installed.
+     */
+    public Optional<MigrationNote> revertNotice(String storeId) {
+        Optional<StoreInfo> store = migratedStore(storeId);
+        return store.flatMap(migrated -> askMigrationOf(migrated, StoreMigration::revertNotice));
     }
 
     /**
@@ -183,6 +210,29 @@ public final class StoreMigrations {
     }
 
     /**
+     * The environment settings set on this server, by the kind label key of the migration reading them, in the order of
+     * the migrations. The kind of a migration reading the environment is listed with an empty list when none of its
+     * settings is set. Migrations with the same kind label key have their settings joined in one list.
+     */
+    public Map<String, List<EnvironmentSetting>> environment() {
+        Map<String, List<EnvironmentSetting>> environment = new LinkedHashMap<>();
+        for (StoreMigration migration : migrations) {
+            if (migration.readsEnvironment()) {
+                String kindKey = migration.kindLabelKey();
+                List<EnvironmentSetting> settings = environment.computeIfAbsent(kindKey, kind -> new ArrayList<>());
+                List<EnvironmentSetting> setHere = migration.environment();
+                settings.addAll(setHere);
+            }
+        }
+        return environment;
+    }
+
+    /** Whether an installed migration reads settings from the environment, set or not. */
+    public boolean readsTheEnvironment() {
+        return migrations.stream().anyMatch(StoreMigration::readsEnvironment);
+    }
+
+    /**
      * The stores recognized by the migrations by store id, with the first migration recognizing the store. A migrated
      * store is left out even when a migration recognizes it: it is listed once, as migrated, and a check of it would
      * fail on its backup.
@@ -194,6 +244,13 @@ public final class StoreMigrations {
                 stores.putIfAbsent(store.getId(), new Recognized(store, migration));
             }
         }
+        return stores;
+    }
+
+    /** The recognized stores, without the stores refused by their migration. */
+    private Map<String, Recognized> migratableStores() {
+        Map<String, Recognized> stores = recognizedStores();
+        stores.values().removeIf(recognized -> recognized.notMigratable().isPresent());
         return stores;
     }
 
@@ -219,21 +276,49 @@ public final class StoreMigrations {
         }
     }
 
+    /** The row of a store not migrated, blocked without a check when its migration refuses it. */
+    private MigrationRow recognizedRowOf(Recognized recognized) {
+        StoreMigration migration = recognized.migration();
+        MigrationNote notMigratable = recognized.notMigratable().orElse(null);
+        return rowOf(recognized.store(), migration.kindLabelKey(), migration, null, null, notMigratable);
+    }
+
     /**
      * The row of a migrated store, with the kind of the migration named in its backup. A migration no longer installed
-     * shows its id; a backup that cannot be read shows the store type.
+     * shows its id; a backup that cannot be read shows the store type. The revert blocker of the migration, if any,
+     * refuses the revert.
      */
     private MigrationRow migratedRowOf(StoreInfo store) {
         StoreBackup backup = readableBackupOf(store);
         if (backup == null) {
-            return rowOf(store, store.getType(), null, null);
+            return rowOf(store, store.getType(), null, null, null, null);
         }
         String migrationId = backup.migrationId();
         Optional<StoreMigration> installed = installedMigration(migrationId);
         if (installed.isEmpty()) {
-            return rowOf(store, migrationId, null, backup);
+            return rowOf(store, migrationId, null, backup, null, null);
         }
-        return rowOf(store, installed.get(), backup);
+        StoreMigration migration = installed.get();
+        MigrationNote revertBlocker = migration.revertBlocker(store, backup).orElse(null);
+        return rowOf(store, migration.kindLabelKey(), migration, backup, revertBlocker, null);
+    }
+
+    /** The revert blocker of the migration of a migrated store, empty when the revert may run. */
+    private Optional<MigrationNote> revertBlockerOf(StoreInfo store) {
+        return askMigrationOf(store, StoreMigration::revertBlocker);
+    }
+
+    /**
+     * The answer of the migration named by the backup of a migrated store. Empty when the backup cannot be read or its
+     * migration is not installed.
+     */
+    private Optional<MigrationNote> askMigrationOf(StoreInfo store, MigrationQuestion question) {
+        StoreBackup backup = readableBackupOf(store);
+        if (backup == null) {
+            return Optional.empty();
+        }
+        Optional<StoreMigration> installed = installedMigration(backup.migrationId());
+        return installed.flatMap(migration -> question.ask(migration, store, backup));
     }
 
     private Optional<StoreMigration> installedMigration(String migrationId) {
@@ -242,17 +327,20 @@ public final class StoreMigrations {
                 .findFirst();
     }
 
-    /** The backup is null for a store not migrated, or with a backup that cannot be read. */
-    private MigrationRow rowOf(StoreInfo store, StoreMigration migration, StoreBackup backup) {
-        return rowOf(store, migration.kindLabelKey(), migration, backup);
-    }
-
     /**
      * Reads whether a job runs before the last result: a job ending in between leaves its result behind. The migration
      * is null when it is not installed; the backup is null for a store not migrated, or with a backup that cannot be
-     * read.
+     * read. The revert blocker is the note of the migration refusing the revert of a migrated store. The notMigratable
+     * note is the note of the migration refusing the migration of another store. Each is null when the migration
+     * refuses nothing.
      */
-    private MigrationRow rowOf(StoreInfo store, String kindLabelKey, StoreMigration migration, StoreBackup backup) {
+    private MigrationRow rowOf(
+            StoreInfo store,
+            String kindLabelKey,
+            StoreMigration migration,
+            StoreBackup backup,
+            MigrationNote revertBlocker,
+            MigrationNote notMigratable) {
         String storeId = store.getId();
         boolean working = jobs.isWorking(storeId);
         JobResult last = jobs.lastResult(storeId).orElse(null);
@@ -260,9 +348,19 @@ public final class StoreMigrations {
         String workspace = store.getWorkspace().getName();
         String location = locationOf(store, migration, check);
         int layers = resourcesOf(store).size();
-        RowState state = stateOf(store, working, last);
-        MigrationNote reason = reasonOf(state, last, backup);
-        return new MigrationRow(storeId, workspace, store.getName(), kindLabelKey, location, layers, state, reason);
+        RowState state = stateOf(store, working, last, notMigratable);
+        MigrationNote reason = reasonOf(state, last, backup, revertBlocker, notMigratable);
+        return new MigrationRow(
+                storeId,
+                workspace,
+                store.getName(),
+                kindLabelKey,
+                location,
+                layers,
+                state,
+                reason,
+                revertBlocker != null,
+                notMigratable != null);
     }
 
     /** The check of a result, null without a result or for a result without check. */
@@ -296,13 +394,19 @@ public final class StoreMigrations {
         return "";
     }
 
-    /** The last result is null when the store has none. */
-    private static RowState stateOf(StoreInfo store, boolean working, JobResult last) {
+    /**
+     * The last result is null when the store has none. A store not migrated and refused by its migration is blocked
+     * whatever its last result: no check can change it.
+     */
+    private static RowState stateOf(StoreInfo store, boolean working, JobResult last, MigrationNote notMigratable) {
         if (working) {
             return RowState.WORKING;
         }
         if (MigrationMarker.isOn(store)) {
             return RowState.MIGRATED;
+        }
+        if (notMigratable != null) {
+            return RowState.BLOCKED;
         }
         if (last != null && last.isFailed()) {
             return RowState.FAILED;
@@ -323,23 +427,34 @@ public final class StoreMigrations {
     }
 
     /**
-     * The reason of the state of a row, null without a reason. A migrated store shows the date of its migration, or
-     * that its last revert failed: the failed revert leaves the store migrated, and the date alone would hide the
-     * failure. A migrated store without a readable backup has no date. Another store shows the reason found by its
-     * check.
+     * The reason of the state of a row, null without a reason. A migrated store shows that its last revert failed, else
+     * why its revert is refused, else the date of its migration: the failed revert leaves the store migrated, and the
+     * date alone would hide the failure. A migrated store without a readable backup has no date. Another store shows
+     * why its migration refuses it, else the reason found by its check.
      */
-    private static MigrationNote reasonOf(RowState state, JobResult last, StoreBackup backup) {
+    private static MigrationNote reasonOf(
+            RowState state,
+            JobResult last,
+            StoreBackup backup,
+            MigrationNote revertBlocker,
+            MigrationNote notMigratable) {
         if (state == RowState.MIGRATED) {
-            return migratedReasonOf(last, backup);
+            return migratedReasonOf(last, backup, revertBlocker);
+        }
+        if (notMigratable != null) {
+            return notMigratable;
         }
         CheckResult check = checkOf(last);
         return check == null ? null : reasonOf(check);
     }
 
-    /** The last result and the backup are null when the store has none. */
-    private static MigrationNote migratedReasonOf(JobResult last, StoreBackup backup) {
+    /** The last result, the backup and the revert blocker are null when the store has none. */
+    private static MigrationNote migratedReasonOf(JobResult last, StoreBackup backup, MigrationNote revertBlocker) {
         if (isFailedRevert(last)) {
             return MigrationNote.info(REVERT_FAILED);
+        }
+        if (revertBlocker != null) {
+            return revertBlocker;
         }
         return backup == null ? null : migratedOn(backup);
     }
@@ -366,8 +481,8 @@ public final class StoreMigrations {
         return notes.stream().filter(note -> note.severity() == severity).findFirst();
     }
 
-    private void submitCheck(String storeId, StoreMigration migration) {
-        JobBody body = (job, store) -> JobResult.checked(job.check(store, migration));
+    private void submitCheck(String storeId, StoreMigration migration, MigrationOptions options) {
+        JobBody body = (job, store) -> JobResult.checked(job.check(store, migration, options));
         jobs.submit(storeId, new StoreJob(storeId, Kind.CHECK, body));
     }
 
@@ -379,13 +494,15 @@ public final class StoreMigrations {
         return check.filter(passed -> passed.outcome() != CheckOutcome.BLOCKED);
     }
 
-    private void submitMigration(String storeId, StoreMigration migration, CheckResult shown) {
-        JobBody body = (job, store) -> migrateStore(job, store, migration, shown);
+    private void submitMigration(
+            String storeId, StoreMigration migration, CheckResult shown, MigrationOptions options) {
+        JobBody body = (job, store) -> migrateStore(job, store, migration, shown, options);
         jobs.submit(storeId, new StoreJob(storeId, Kind.MIGRATE, body));
     }
 
-    private JobResult migrateStore(StoreJob job, StoreInfo store, StoreMigration migration, CheckResult shown) {
-        CheckResult check = job.check(store, migration);
+    private JobResult migrateStore(
+            StoreJob job, StoreInfo store, StoreMigration migration, CheckResult shown, MigrationOptions options) {
+        CheckResult check = job.check(store, migration, options);
         if (isUnconfirmed(check, shown)) {
             return JobResult.checked(check);
         }
@@ -431,9 +548,27 @@ public final class StoreMigrations {
         jobs.submit(storeId, new StoreJob(storeId, Kind.REVERT, body));
     }
 
+    /**
+     * Reverts the store with the restore hook of its migration. Without an installed migration, the backup alone is
+     * restored.
+     */
     private JobResult revertStore(StoreInfo store) {
-        migrator.revert(store);
+        Optional<StoreMigration> migration = migrationOf(store);
+        if (migration.isPresent()) {
+            migrator.revert(store, migration.get()::restore);
+        } else {
+            migrator.revert(store);
+        }
         return JobResult.reverted();
+    }
+
+    /** The installed migration named by the backup of a store, empty when the backup cannot be read. */
+    private Optional<StoreMigration> migrationOf(StoreInfo store) {
+        StoreBackup backup = readableBackupOf(store);
+        if (backup == null) {
+            return Optional.empty();
+        }
+        return installedMigration(backup.migrationId());
     }
 
     /** The store when it is in the catalog and migrated. */
@@ -475,7 +610,19 @@ public final class StoreMigrations {
     }
 
     /** A store recognized by a migration. */
-    private record Recognized(StoreInfo store, StoreMigration migration) {}
+    private record Recognized(StoreInfo store, StoreMigration migration) {
+
+        /** Why the migration cannot migrate the store, empty when it can be checked. */
+        Optional<MigrationNote> notMigratable() {
+            return migration.notMigratable(store);
+        }
+    }
+
+    /** A question about a migrated store, asked to the migration named by its backup. */
+    @FunctionalInterface
+    private interface MigrationQuestion {
+        Optional<MigrationNote> ask(StoreMigration migration, StoreInfo store, StoreBackup backup);
+    }
 
     /** What a job does to its store, read from the catalog when the job starts. */
     @FunctionalInterface
@@ -535,9 +682,9 @@ public final class StoreMigrations {
         }
 
         /** Translates and verifies the store. A blocked plan is not verified: its result has no layers. */
-        CheckResult check(StoreInfo store, StoreMigration migration) {
+        CheckResult check(StoreInfo store, StoreMigration migration, MigrationOptions options) {
             List<ResourceInfo> resources = resourcesOf(store);
-            plan = migration.translate(store, resources);
+            plan = migration.translate(store, resources, options);
             if (plan.isBlocked()) {
                 return new CheckResult(plan, List.of(), List.of());
             }

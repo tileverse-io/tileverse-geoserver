@@ -14,18 +14,18 @@ package io.tileverse.geoserver.web.storage.browser;
 
 import java.util.Optional;
 
-import org.apache.wicket.AttributeModifier;
 import org.apache.wicket.markup.html.basic.Label;
 import org.apache.wicket.model.LoadableDetachableModel;
+import org.geoserver.web.wicket.ParamResourceModel;
 
 /**
- * The value of one format column for one file, as read by the browser. A file that could not be read shows as
- * unavailable, with the reason as its tooltip. The label stays empty once the browser is gone.
+ * The text of one format cell for one file, as read by the browser: the value of its column, or the message of a file
+ * without values. A file rejected by the store shows the reason, and a file that could not be read shows as unavailable
+ * with the reason. The label stays empty once the browser is gone.
  */
 final class FormatValue extends Label {
 
     private static final long serialVersionUID = 1L;
-    private static final String TITLE = "title";
 
     private final BrowserRef ref;
     private final BrowserEntry row;
@@ -37,31 +37,36 @@ final class FormatValue extends Label {
         this.row = row;
         this.column = column;
         setDefaultModel(LoadableDetachableModel.of(this::text));
-        // A null title adds no attribute: only a file that could not be read gets a tooltip.
-        add(AttributeModifier.replace(TITLE, LoadableDetachableModel.of(this::reason)));
     }
 
     private String text() {
-        Optional<FileDetails> details = details();
+        Optional<FileDetails> details = ref.browser().flatMap(browser -> browser.details(row));
         if (details.isEmpty()) {
             return "";
         }
-        if (details.get() instanceof FileDetails.Values values) {
-            ColumnValue value = values.byColumn().get(column.key());
-            return value == null ? "" : value.textIn(getLocale());
-        }
-        return getString("StorageBrowserPanel.unavailable");
+        return textOf(details.get());
     }
 
-    private String reason() {
-        Optional<FileDetails> details = details();
-        if (details.isPresent() && details.get() instanceof FileDetails.Unavailable unavailable) {
-            return unavailable.reason();
+    private String textOf(FileDetails details) {
+        if (details instanceof FileDetails.Values values) {
+            return valueOf(values);
         }
-        return null;
+        if (details instanceof FileDetails.Rejected rejected) {
+            return rejected.reason();
+        }
+        if (details instanceof FileDetails.Unavailable unavailable) {
+            return unavailableBecause(unavailable.reason());
+        }
+        throw new IllegalStateException("Unknown details: " + details);
     }
 
-    private Optional<FileDetails> details() {
-        return ref.browser().flatMap(browser -> browser.details(row));
+    private String valueOf(FileDetails.Values values) {
+        ColumnValue value = values.byColumn().get(column.key());
+        return value == null ? "" : value.textIn(getLocale());
+    }
+
+    private String unavailableBecause(String reason) {
+        ParamResourceModel text = new ParamResourceModel("StorageBrowserPanel.unavailable", this, reason);
+        return text.getString();
     }
 }

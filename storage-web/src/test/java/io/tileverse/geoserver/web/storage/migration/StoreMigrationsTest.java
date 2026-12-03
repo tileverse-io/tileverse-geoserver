@@ -43,6 +43,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import io.tileverse.geoserver.web.storage.browser.ManualExecutor;
+import io.tileverse.geoserver.web.storage.migration.EnvironmentSetting.Origin;
 
 class StoreMigrationsTest {
 
@@ -170,6 +171,67 @@ class StoreMigrationsTest {
     }
 
     @Test
+    void optionsReachTheTranslation() {
+        StoreMigrations migrations = migrations(Runnable::run);
+        MigrationOptions noCopy = new MigrationOptions(false);
+
+        migrations.check(vectors(), noCopy);
+        assertThat(migration.seenOptions()).isEqualTo(noCopy);
+
+        migrations.check(vectors());
+        assertThat(migration.seenOptions()).isEqualTo(MigrationOptions.DEFAULTS);
+    }
+
+    // The administrator confirmed a check made with other choices: the new check shows instead
+    @Test
+    void migrateRechecksWithItsOptions() {
+        StoreMigrations migrations = migrations(Runnable::run);
+        MigrationNote noCredentials = MigrationNote.difference("no.credentials");
+        migration.differenceWithoutCredentials(noCredentials);
+        migrations.check(vectors());
+
+        migrations.migrate(vectors(), new MigrationOptions(false));
+
+        assertThat(isMigrated()).isFalse();
+        MigrationRow row = vectorsRow(migrations);
+        assertThat(row.state()).isEqualTo(RowState.READY_WITH_DIFFERENCES);
+        assertThat(row.reason()).isEqualTo(noCredentials);
+    }
+
+    // The first migration reads the environment and finds nothing set; the last one reads none
+    @Test
+    void environmentGroupsByKind() {
+        EnvironmentSetting token = new EnvironmentSetting("TOKEN_VAR", MigrationPlan.MASK, Origin.ENVIRONMENT_VARIABLE);
+        FakeMigration other = new FakeMigration("other-migration", "Other.kind");
+        other.answerEnvironment(token);
+        migration.answerEnvironment();
+        FakeMigration silent = new FakeMigration("silent-migration", "Silent.kind");
+        List<StoreMigration> installed = List.of(migration, other, silent);
+        StoreMigrations migrations = migrations(Runnable::run, Clock.systemUTC(), installed);
+
+        Map<String, List<EnvironmentSetting>> environment = migrations.environment();
+
+        assertThat(environment)
+                .containsExactly(Map.entry(FakeMigration.KIND, List.of()), Map.entry("Other.kind", List.of(token)));
+        assertThat(migrations.readsTheEnvironment()).isTrue();
+    }
+
+    @Test
+    void sharedKindJoinsSettings() {
+        EnvironmentSetting first = new EnvironmentSetting("FIRST_VAR", "1", Origin.ENVIRONMENT_VARIABLE);
+        EnvironmentSetting second = new EnvironmentSetting("second.property", "2", Origin.SYSTEM_PROPERTY);
+        migration.answerEnvironment(first);
+        FakeMigration sibling = new FakeMigration("sibling-migration", FakeMigration.KIND);
+        sibling.answerEnvironment(second);
+        List<StoreMigration> installed = List.of(migration, sibling);
+        StoreMigrations migrations = migrations(Runnable::run, Clock.systemUTC(), installed);
+
+        Map<String, List<EnvironmentSetting>> environment = migrations.environment();
+
+        assertThat(environment).containsExactly(Map.entry(FakeMigration.KIND, List.of(first, second)));
+    }
+
+    @Test
     void migrateAppliesThePlan() {
         StoreMigrations migrations = migrations(Runnable::run);
         migrations.check(vectors());
@@ -268,6 +330,117 @@ class StoreMigrationsTest {
         MigrationRow row = vectorsRow(migrations);
         assertThat(row.state()).isEqualTo(RowState.MIGRATED);
         assertThat(row.reason()).isEqualTo(MigrationNote.info("StoreMigration.revertFailed"));
+    }
+
+    // The page may be stale: the service refuses the revert by itself
+    @Test
+    void blockedRevertIsSkipped() {
+        StoreMigrations migrations = migrations(Runnable::run);
+        migrations.check(vectors());
+        migrations.migrate(vectors());
+        MigrationNote blocker = MigrationNote.blocker("a.revert.blocker");
+        migration.answerRevertBlocker(blocker);
+
+        migrations.revert(vectors());
+
+        assertThat(isMigrated()).isTrue();
+        assertThat(catalogs.vectors().getType()).isEqualTo("New");
+        assertThat(jobs.lastResult(vectorsId())).map(JobResult::kind).contains(JobResult.Kind.MIGRATE);
+        MigrationRow row = vectorsRow(migrations);
+        assertThat(row.state()).isEqualTo(RowState.MIGRATED);
+        assertThat(row.revertBlocked()).isTrue();
+        assertThat(row.reason()).isEqualTo(blocker);
+        assertThat(row.canRevert()).isFalse();
+        assertThat(row.canDiscard()).isTrue();
+    }
+
+    // A failed revert leaves the store migrated: the administrator must see why before anything else
+    @Test
+    void failedRevertBeatsTheBlocker() {
+        ControlledCatalog catalog = new ControlledCatalog();
+        catalogs = MigrationCatalogs.withStores(catalog);
+        StoreMigrations migrations = migrations(Runnable::run);
+        migrations.check(vectors());
+        migrations.migrate(vectors());
+        catalog.failStoreSaves = true;
+        migrations.revert(vectors());
+        migration.answerRevertBlocker(MigrationNote.blocker("a.revert.blocker"));
+
+        MigrationRow row = vectorsRow(migrations);
+
+        assertThat(row.revertBlocked()).isTrue();
+        assertThat(row.reason()).isEqualTo(MigrationNote.info("StoreMigration.revertFailed"));
+    }
+
+    @Test
+    void failedRestoreKeepsTheStore() {
+        StoreMigrations migrations = migrations(Runnable::run);
+        migrations.check(vectors());
+        migrations.migrate(vectors());
+        migration.failRestores(new IllegalStateException("metadata cannot be restored"));
+
+        migrations.revert(vectors());
+
+        JobResult last = jobs.lastResult(vectorsId()).orElseThrow();
+        assertThat(last.kind()).isEqualTo(JobResult.Kind.REVERT);
+        assertThat(last.isFailed()).isTrue();
+        assertThat(vectorsRow(migrations).state()).isEqualTo(RowState.MIGRATED);
+        assertThat(catalogs.vectors().getType()).isEqualTo("New");
+    }
+
+    @Test
+    void revertCallsTheMigration() {
+        StoreMigrations migrations = migrations(Runnable::run);
+        migrations.check(vectors());
+        migrations.migrate(vectors());
+
+        migrations.revert(vectors());
+
+        assertThat(migration.restoredStore().getId()).isEqualTo(vectorsId());
+        assertThat(migration.restoredBackup().migrationId()).isEqualTo(FakeMigration.ID);
+        assertThat(catalogs.vectors().getType()).isEqualTo("Old");
+    }
+
+    @Test
+    void unknownMigrationStillReverts() {
+        StoreMigrations migrations = migrations(Runnable::run);
+        MigrationPlan plan = MigrationPlan.to("New").build();
+        migrator().apply(catalogs.vectors(), "removed-migration", plan);
+
+        migrations.revert(vectors());
+
+        assertThat(isMigrated()).isFalse();
+        assertThat(catalogs.vectors().getType()).isEqualTo("Old");
+        assertThat(migration.restoredStore()).isNull();
+    }
+
+    @Test
+    void unmigratableRowIsBlocked() {
+        ManualExecutor executor = new ManualExecutor();
+        StoreMigrations migrations = migrations(executor);
+        MigrationNote reason = MigrationNote.blocker("not.migratable");
+        migration.answerNotMigratable(reason);
+
+        migrations.check(vectors());
+
+        assertThat(executor.pending()).isZero();
+        MigrationRow row = vectorsRow(migrations);
+        assertThat(row.state()).isEqualTo(RowState.BLOCKED);
+        assertThat(row.reason()).isEqualTo(reason);
+        assertThat(row.canCheck()).isFalse();
+    }
+
+    // The page may be stale: the service refuses the migration by itself
+    @Test
+    void unmigratableIsNotMigrated() {
+        StoreMigrations migrations = migrations(Runnable::run);
+        migrations.check(vectors());
+        migration.answerNotMigratable(MigrationNote.blocker("not.migratable"));
+
+        migrations.migrate(vectors());
+
+        assertThat(isMigrated()).isFalse();
+        assertThat(jobs.lastResult(vectorsId())).map(JobResult::kind).contains(JobResult.Kind.CHECK);
     }
 
     @Test
@@ -577,9 +750,13 @@ class StoreMigrationsTest {
     }
 
     private StoreMigrations migrations(Executor executor, Clock clock) {
+        return migrations(executor, clock, List.of(migration));
+    }
+
+    private StoreMigrations migrations(Executor executor, Clock clock, List<StoreMigration> installed) {
         jobs = new MigrationJobs(executor);
         StoreMigrator migrator = new StoreMigrator(catalogs.catalog(), BackupCipher.NONE, clock);
-        return new StoreMigrations(catalogs.catalog(), List.of(migration), migrator, jobs);
+        return new StoreMigrations(catalogs.catalog(), installed, migrator, jobs);
     }
 
     /** Lists the row of "vectors" with the default time zone of the JVM set to the given zone. */

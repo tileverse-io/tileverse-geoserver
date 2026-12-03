@@ -14,7 +14,9 @@ package io.tileverse.geoserver.web.storage.migration;
 
 import java.io.Serializable;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -24,9 +26,11 @@ import org.apache.wicket.MarkupContainer;
 import org.apache.wicket.ajax.AbstractAjaxTimerBehavior;
 import org.apache.wicket.ajax.AjaxRequestTarget;
 import org.apache.wicket.ajax.markup.html.AjaxLink;
+import org.apache.wicket.markup.html.WebMarkupContainer;
 import org.apache.wicket.markup.html.basic.Label;
 import org.apache.wicket.markup.html.panel.Fragment;
 import org.apache.wicket.markup.html.panel.Panel;
+import org.apache.wicket.markup.repeater.RepeatingView;
 import org.apache.wicket.model.IModel;
 import org.apache.wicket.model.LoadableDetachableModel;
 import org.apache.wicket.model.Model;
@@ -40,9 +44,10 @@ import org.geoserver.web.wicket.GeoServerTablePanel;
 
 /**
  * The content of the store migration page: GeoServer's table of the stores of community modules, the buttons acting on
- * the selected stores, the details of one store and the confirmation dialog. The panel keeps store ids only. It reads
- * the rows and the details from the service on each request, because the jobs change them in the background and their
- * check results are not serializable.
+ * the selected stores, the environment read by the migrations, the details of one store and the confirmation dialog.
+ * The panel keeps store ids and the choices of the page only. It reads the rows, the details and the environment from
+ * the service on each request, because the jobs change them in the background and their check results are not
+ * serializable.
  */
 public class StoreMigrationPanel extends Panel {
 
@@ -82,6 +87,9 @@ public class StoreMigrationPanel extends Panel {
     /** The id of the store shown by the details, null until a status link is clicked. */
     private final IModel<String> shownStoreId = new Model<>();
 
+    /** Whether the checks and migrations copy the credentials found in the environment. Ticked when the page opens. */
+    private final IModel<Boolean> copyCredentials = Model.of(Boolean.TRUE);
+
     public StoreMigrationPanel(String id, IModel<StoreMigrations> migrations) {
         super(id, migrations);
         this.migrations = migrations;
@@ -95,8 +103,9 @@ public class StoreMigrationPanel extends Panel {
                 button("check", MigrationRow::canCheck, this::check),
                 button("migrate", MigrationRow::canMigrate, this::migrate),
                 button("revert", MigrationRow::canRevert, this::revert),
-                button("discard", MigrationRow::canRevert, this::discard));
+                button("discard", MigrationRow::canDiscard, this::discard));
         buttons.forEach(this::add);
+        add(environmentSection());
         this.details = new MigrationDetailsPanel("details", LoadableDetachableModel.of(this::shownDetails));
         add(details);
         this.dialog = new GSModalWindow("dialog");
@@ -110,6 +119,17 @@ public class StoreMigrationPanel extends Panel {
         if (service().isWorking()) {
             add(new JobsTimer());
         }
+    }
+
+    /**
+     * Shown only when a migration reads the environment. The installed migrations do not change while the server runs,
+     * and the section does not take part in the repaints.
+     */
+    private EnvironmentPanel environmentSection() {
+        IModel<Map<String, List<EnvironmentSetting>>> environment = LoadableDetachableModel.of(this::environment);
+        EnvironmentPanel section = new EnvironmentPanel("environment", environment, copyCredentials);
+        section.setVisible(service().readsTheEnvironment());
+        return section;
     }
 
     private Label emptyLabel() {
@@ -153,7 +173,7 @@ public class StoreMigrationPanel extends Panel {
     }
 
     private void check(AjaxRequestTarget target, List<MigrationRow> rows) {
-        service().check(idsOf(rows));
+        service().check(idsOf(rows), options());
         showChanges(target);
     }
 
@@ -169,22 +189,40 @@ public class StoreMigrationPanel extends Panel {
                 target,
                 CONFIRM_DIFFERENCES,
                 withDifferences,
+                List.of(),
                 MIGRATE,
                 confirmed -> startMigration(confirmed, storeIds));
     }
 
+    /** The confirmation lists the notes of the migrations about the revert of their stores. */
     private void revert(AjaxRequestTarget target, List<MigrationRow> rows) {
         List<String> storeIds = idsOf(rows);
-        confirm(target, CONFIRM_REVERT, rows, REVERT, confirmed -> startRevert(confirmed, storeIds));
+        List<String> notices = revertNoticesOf(rows);
+        confirm(target, CONFIRM_REVERT, rows, notices, REVERT, confirmed -> startRevert(confirmed, storeIds));
     }
 
     private void discard(AjaxRequestTarget target, List<MigrationRow> rows) {
         List<String> storeIds = idsOf(rows);
-        confirm(target, CONFIRM_DISCARD, rows, DISCARD, confirmed -> discardBackups(confirmed, storeIds));
+        confirm(target, CONFIRM_DISCARD, rows, List.of(), DISCARD, confirmed -> discardBackups(confirmed, storeIds));
+    }
+
+    /** The revert notes of the stores, each one after the name of its store. */
+    private List<String> revertNoticesOf(List<MigrationRow> rows) {
+        List<String> notices = new ArrayList<>();
+        for (MigrationRow row : rows) {
+            Optional<MigrationNote> notice = service().revertNotice(row.storeId());
+            notice.ifPresent(note -> notices.add(noticeLine(row, note)));
+        }
+        return notices;
+    }
+
+    private String noticeLine(MigrationRow row, MigrationNote note) {
+        String text = MigrationDetailsPanel.textOf(note, this);
+        return nameOf(row) + ": " + text;
     }
 
     private void startMigration(AjaxRequestTarget target, List<String> storeIds) {
-        service().migrate(storeIds);
+        service().migrate(storeIds, options());
         showChanges(target);
     }
 
@@ -228,23 +266,37 @@ public class StoreMigrationPanel extends Panel {
     }
 
     /**
-     * Shows the question in the dialog. The confirm link, labelled as the button clicked, runs the action; the cancel
-     * link only closes the dialog.
+     * Shows the question in the dialog, then the notices under it. The confirm link, labelled as the button clicked,
+     * runs the action; the cancel link only closes the dialog.
      */
     private void confirm(
             AjaxRequestTarget target,
             String questionKey,
             List<MigrationRow> named,
+            List<String> notices,
             String actionKey,
             SerializableConsumer<AjaxRequestTarget> action) {
         StringResourceModel question = new StringResourceModel(questionKey, this).setParameters(namesOf(named));
         Fragment confirmation = new Fragment(dialog.getContentId(), "confirmation", this);
         confirmation.add(new Label("question", question.getString()));
+        confirmation.add(noticeList(notices));
         confirmation.add(confirmLink(actionKey, action));
         confirmation.add(link("cancel", dialog::close));
         dialog.setTitle(new ResourceModel(actionKey));
         dialog.setContent(confirmation);
         dialog.show(target);
+    }
+
+    /** A list of the notices, left out of the dialog when there is none. */
+    private static WebMarkupContainer noticeList(List<String> notices) {
+        WebMarkupContainer list = new WebMarkupContainer("notices");
+        RepeatingView items = new RepeatingView("notice");
+        for (String notice : notices) {
+            items.add(new Label(items.newChildId(), notice));
+        }
+        list.add(items);
+        list.setVisible(!notices.isEmpty());
+        return list;
     }
 
     private AjaxLink<Void> confirmLink(String actionKey, SerializableConsumer<AjaxRequestTarget> action) {
@@ -254,6 +306,19 @@ public class StoreMigrationPanel extends Panel {
         });
         link.setBody(new ResourceModel(actionKey));
         return link;
+    }
+
+    /** The choices made on the page. Without a migration reading the environment, the page offers no choice. */
+    private MigrationOptions options() {
+        if (!service().readsTheEnvironment()) {
+            return MigrationOptions.DEFAULTS;
+        }
+        boolean copy = Boolean.TRUE.equals(copyCredentials.getObject());
+        return new MigrationOptions(copy);
+    }
+
+    private Map<String, List<EnvironmentSetting>> environment() {
+        return service().environment();
     }
 
     private MigrationDetails shownDetails() {
@@ -316,7 +381,11 @@ public class StoreMigrationPanel extends Panel {
 
     /** The stores as workspace:store, as GeoServer names them elsewhere. */
     private static String namesOf(List<MigrationRow> rows) {
-        return rows.stream().map(row -> row.workspace() + ":" + row.store()).collect(Collectors.joining(", "));
+        return rows.stream().map(StoreMigrationPanel::nameOf).collect(Collectors.joining(", "));
+    }
+
+    private static String nameOf(MigrationRow row) {
+        return row.workspace() + ":" + row.store();
     }
 
     /** What a button does with the selected rows allowing its action. */

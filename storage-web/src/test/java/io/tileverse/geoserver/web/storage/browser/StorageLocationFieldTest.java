@@ -91,6 +91,17 @@ class StorageLocationFieldTest {
         assertThat(location.getObject()).isNull();
     }
 
+    // GeoServer sizes a dialog through a script of its response: a table of format columns needs the room
+    @Test
+    void theDialogOpensWide() throws IOException {
+        createFiles("scenes/a.tif");
+        render(FILES_OR_FOLDERS, () -> Optional.of(new Properties()));
+
+        browse(folder.resolve("scenes").toString());
+
+        assertThat(tester.getLastResponseAsString()).contains("'width', '1280px'");
+    }
+
     @Test
     void aChoiceWritesTheUri() throws IOException {
         Path file = createFiles("scenes/a.tif");

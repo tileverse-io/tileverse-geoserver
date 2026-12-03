@@ -3,7 +3,8 @@
 GeoServer 3.0 serving [Natural Earth](https://www.naturalearthdata.com/) as live WMS/WFS layers,
 read through the parquetry plugin from three sources - [GeoParquet](https://geoparquet.org/) files,
 an [Apache Iceberg](https://iceberg.apache.org/) warehouse, and a [STAC](https://stacspec.org/)
-catalog - each served both from local disk and over S3/HTTP.
+catalog - each served both from local disk and over S3/HTTP, plus a sample Cloud Optimized GeoTIFF
+read through the COG plugin and, for comparison, through GeoServer's community COG modules.
 
 ## Run it
 
@@ -17,7 +18,7 @@ The first run builds the image (it downloads GeoServer and a Java 25 runtime - a
 needs internet). Later runs start instantly. Then open:
 
 - Web admin: <http://localhost:8080/geoserver>  (user `admin`, password `geoserver`)
-- Layer preview: Web admin -> Layer Preview -> `parquetry:world`
+- Layer preview: Web admin -> Layer Preview -> `parquetry:world` or `cog:sample`
 
 Stop it with `Ctrl-C`, or `docker compose down` to remove the container. The GeoServer
 configuration lives in a named volume and survives `docker compose down`; `docker compose down -v`
@@ -25,9 +26,9 @@ removes it, and the next `up` starts again from the configuration baked into the
 
 ## What you get
 
-Six workspaces, each reading Natural Earth through the parquetry plugin from a different source,
-and a seventh with stores of GeoServer's community GeoParquet module, to try the store migration
-page:
+Six workspaces reading Natural Earth through the parquetry plugin from a different source, a
+seventh reading a sample raster through the COG plugin, and an eighth with stores of GeoServer's
+community GeoParquet module, to try the store migration page:
 
 | workspace | reads from | shows off |
 |---|---|---|
@@ -37,6 +38,7 @@ page:
 | `iceberg-s3` | the same warehouse over S3 (bundled s3proxy) | an Iceberg warehouse on cloud object storage |
 | `stac-json` | a static STAC catalog (JSON) over HTTP, assets on S3 | a public catalog with data on a credentialed object store |
 | `stac-geoparquet` | a STAC items table (GeoParquet) on S3, assets on S3 | an item-table catalog colocated with its data |
+| `cog` | a sample Cloud Optimized GeoTIFF, from a local file, over HTTP and over S3 (bundled s3proxy) | the COG read path over tileverse-storage, next to the community COG modules |
 | `geoparquet-community` | the same GeoParquet files, local and over S3, through GeoServer's community GeoParquet module | migrating community stores to the parquetry plugin |
 
 ### GeoParquet layers (`parquetry`, `parquetry-s3`)
@@ -91,6 +93,23 @@ item-table catalog colocated with the data on the object store (`stac-geoparquet
 one authenticated backend plus data on a different authenticated backend (two distinct credential
 sets) is not supported.
 
+### COG layer (`cog`)
+
+The Natural Earth raster "Cross Blended Hypso with Shaded Relief and Water" as an 8100x4050
+Cloud Optimized GeoTIFF of 2.7 MB, published five times:
+
+| layer | reads through | from |
+|---|---|---|
+| `cog:sample` | the COG plugin, `file` storage provider | a local file baked into the image |
+| `cog:sample-http` | the COG plugin, `http` storage provider | the bundled nginx |
+| `cog:sample-community` | GeoServer's community COG module | the same nginx URL |
+| `cog:sample-s3` | the COG plugin, `s3` storage provider | the bundled s3proxy, bucket `cog` |
+| `cog:sample-community-s3` | GeoServer's community COG module | the same s3proxy object |
+
+Each pair reads the same bytes over the same network path, for comparing the two plugins side by
+side. The COG plugin reads equally from Azure or GCS through the `storage.*` connection
+parameters; the community modules for those are installed too, with no layer in the demo.
+
 ### Community GeoParquet layers (`geoparquet-community`)
 
 Two stores of GeoServer's community GeoParquet module, which reads through DuckDB:
@@ -132,6 +151,11 @@ curl -o world.png \
 # WFS GetFeature - GeoJSON
 curl "http://localhost:8080/geoserver/parquetry/wfs?service=WFS&version=2.0.0&request=GetFeature\
 &typeNames=parquetry:populated_places&count=5&outputFormat=application/json"
+
+# WMS GetMap - the sample COG as a PNG
+curl -o cog-sample.png \
+  "http://localhost:8080/geoserver/cog/wms?service=WMS&version=1.1.1&request=GetMap\
+&layers=cog:sample&bbox=-180,-90,180,90&width=600&height=300&srs=EPSG:4326&format=image/png"
 ```
 
 ## Add your own GeoParquet layers (REST API)
@@ -234,7 +258,8 @@ merged layer.
 ## Notes
 
 Replacing the bundled data: swap the files under `data/ne/` (and adjust the `ne` datastore under
-`geoserver-data/workspaces/parquetry/`), then `docker compose up --build`.
+`geoserver-data/workspaces/parquetry/`), or the COG under `data/cog/` (and adjust the `sample`
+coverage store under `geoserver-data/workspaces/cog/`), then `docker compose up --build`.
 
 Credentials are the GeoServer defaults (`admin` / `geoserver`); change them for anything beyond a
 local demo.

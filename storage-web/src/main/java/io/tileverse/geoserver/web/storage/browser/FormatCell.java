@@ -14,7 +14,9 @@ package io.tileverse.geoserver.web.storage.browser;
 
 import java.util.Optional;
 
+import org.apache.wicket.ajax.AjaxRequestTarget;
 import org.apache.wicket.extensions.ajax.markup.html.AjaxLazyLoadPanel;
+import org.apache.wicket.markup.repeater.Item;
 
 /**
  * The cell of one format column for one file: loading until the browser has read the file, then its value. The cells of
@@ -45,6 +47,20 @@ final class FormatCell extends AjaxLazyLoadPanel<FormatValue> {
     @Override
     public FormatValue getLazyLoadComponent(String markupId) {
         return new FormatValue(markupId, ref, row, column);
+    }
+
+    /**
+     * A file without values shows one message across its format cells. Its cells were laid out one per column while the
+     * file was loading: the whole row is painted again.
+     *
+     * <p>Only a row of an open browser is painted again. The panel reads a request painting a row as the user acting on
+     * the table, and the polls of a closed browser must stay quiet.
+     */
+    @Override
+    protected void onContentLoaded(FormatValue content, Optional<AjaxRequestTarget> target) {
+        if (FormatCellSpan.showsMessage(ref, row)) {
+            target.ifPresent(response -> response.add(findParent(Item.class)));
+        }
     }
 
     /** Replaces Wicket's timer of lazy panels: the first tick of that timer comes a second after the page shows. */
