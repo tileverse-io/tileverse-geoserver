@@ -22,7 +22,8 @@ import io.tileverse.storage.RangeReader;
 /**
  * Format columns for tests over {@code .txt} files: the length of each file and its first character, read through its
  * reader. A file named {@code broken.txt} fails to read, as a truncated file would, and {@code error.txt} throws an
- * error, as a bug in a reader would.
+ * error, as a bug in a reader would. A file named {@code rejected.txt} is rejected, as a store rejects a file of
+ * another format.
  */
 final class LengthColumns implements FileColumns {
 
@@ -30,6 +31,9 @@ final class LengthColumns implements FileColumns {
 
     static final FileColumn LENGTH = new FileColumn("length", "LengthColumns.length", ColumnSort.NUMBER);
     static final FileColumn FIRST = new FileColumn("first", "LengthColumns.first", ColumnSort.TEXT);
+
+    /** The reason of a rejection. Its angle brackets must reach the page escaped. */
+    static final String REJECTION = "not a text file: <binary>";
 
     @Override
     public List<FileColumn> columns() {
@@ -43,6 +47,9 @@ final class LengthColumns implements FileColumns {
 
     @Override
     public Map<String, ColumnValue> read(RangeReader file) throws IOException {
+        if (file.getSourceIdentifier().endsWith("rejected.txt")) {
+            throw new FileRejectedException(REJECTION);
+        }
         if (file.getSourceIdentifier().endsWith("broken.txt")) {
             throw new IOException("truncated file");
         }
