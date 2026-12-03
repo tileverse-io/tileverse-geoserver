@@ -17,7 +17,7 @@ import org.apache.wicket.model.StringResourceModel;
 
 /**
  * The text of a {@link BrowseException} in the language of the page. Only a message showing a detail goes through
- * {@code MessageFormat}: an apostrophe in the others stays as written.
+ * {@code MessageFormat}. Wicket doubles its apostrophes first: the bundles write them single, as in the other messages.
  */
 final class BrowseMessages {
 

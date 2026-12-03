@@ -113,6 +113,16 @@ class TranslationsTest {
         assertThat(units).hasSameSizeAs(DurationField.UNITS);
     }
 
+    // Wicket doubles each apostrophe before it formats a message: a doubled one in the file shows twice on the page
+    @ParameterizedTest
+    @MethodSource("languages")
+    void noDoubledApostrophes(String language) throws IOException {
+        Properties translated = load(LABELS, language);
+
+        assertThat(translated.values())
+                .allSatisfy(text -> assertThat(text.toString()).doesNotContain("''"));
+    }
+
     /** GeoServer reads a bundle as ISO-8859-1: a file saved as UTF-8 would show garbled accents. */
     @ParameterizedTest
     @MethodSource("languages")
