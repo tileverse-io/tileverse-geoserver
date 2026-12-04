@@ -71,10 +71,10 @@
     <parquetry.version>1.0-RC7</parquetry.version>
 
     <!-- This branch tracks the GeoServer 3.0 stable series. -->
-    <gs.version>3.0.3-SNAPSHOT</gs.version>
+    <gs.version>3.0.2</gs.version>
     <wicket.version>10.12.0</wicket.version>
     <!-- GeoTools matching gs.version; the pair moves in lockstep. -->
-    <gt.version>35-SNAPSHOT</gt.version>
+    <gt.version>35.2</gt.version>
     <!-- Jetty used only by the test-scope embedded launcher (Start); keep in step with GeoServer's Jetty. -->
     <jetty.version>12.1.15</jetty.version>
     <!-- Servlet API for the test-scope Wicket tester, at the version used by GeoServer 3.1. -->
