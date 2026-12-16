@@ -72,11 +72,14 @@
 
     <!-- main tracks the GeoServer development series; release branches pin the matching GeoServer release. -->
     <gs.version>3.1.0-SNAPSHOT</gs.version>
-    <wicket.version>10.12.0</wicket.version>
+    <wicket.version>10.13.0</wicket.version>
+    <!-- WicketStuff has its own releases and can trail Wicket by a minor version; keep in step with
+         wicketstuff.version in GeoServer's root POM. -->
+    <wicketstuff.version>10.12.0</wicketstuff.version>
     <!-- GeoTools matching gs.version; the pair moves in lockstep (GeoServer main tracks GeoTools main). -->
-    <gt.version>36-SNAPSHOT</gt.version>
+    <gt.version>36.0-SNAPSHOT</gt.version>
     <!-- Jetty used only by the test-scope embedded launcher (Start); keep in step with GeoServer's Jetty. -->
-    <jetty.version>12.1.8</jetty.version>
+    <jetty.version>12.1.16</jetty.version>
     <!-- Servlet API for the test-scope Wicket tester, at the version used by GeoServer 3.1. -->
     <jakarta.servlet.version>6.0.0</jakarta.servlet.version>
 
@@ -193,7 +196,7 @@
       <dependency>
         <groupId>org.wicketstuff</groupId>
         <artifactId>wicketstuff-select2</artifactId>
-        <version>${wicket.version}</version>
+        <version>${wicketstuff.version}</version>
       </dependency>
       <dependency>
         <groupId>org.apache.wicket</groupId>
