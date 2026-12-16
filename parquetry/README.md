@@ -302,7 +302,7 @@ profile in the GeoServer source tree (`src/web/app/pom.xml`).
 `src/test/java/io/tileverse/geoserver/parquetry/StartGeoServer.java` launches the
 full GeoServer web app, with this plugin on the classpath, inside an embedded
 Jetty. Run it from an IDE as a Java application (Run As > Java Application) for a
-quick debug loop. The test-scope `gs-web-app` + Jetty 12.1.8 dependencies host it;
+quick debug loop. The test-scope `gs-web-app` + Jetty 12.1.16 dependencies host it;
 none of them ship with the published plugin.
 
 A minimal `web.xml` is bundled under `src/test/resources/webapp`. **No GeoServer
