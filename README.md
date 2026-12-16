@@ -54,7 +54,7 @@ configuration.
 - **GeoServer / GeoTools** (the `provided` versions this repo builds against).
   The `main` branch tracks the GeoServer development series, and the pinned
   versions move with it - currently GeoServer `3.1.0-SNAPSHOT` / GeoTools
-  `36-SNAPSHOT` (`gs.version` / `gt.version` in the root POM); each release
+  `36.0-SNAPSHOT` (`gs.version` / `gt.version` in the root POM); each release
   series branch (`3.0.x`, ...) pins the matching GeoServer release instead.
   The deployment target is GeoServer Cloud on Java 25.
 - Maven (use the bundled `./mvnw`).
